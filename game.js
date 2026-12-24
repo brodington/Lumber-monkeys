@@ -22,7 +22,9 @@ const HATS = [
 ];
 const hatPos = i => [9.2, .9, .3 + i * .8];
 const itemPos = i => [-8.75, 1, .9 + i * 1.75];
-const SHREDDER = { x: 0, z: -5 }, BAG_MAX = 10, MIRROR_Z = -.4, MAP = World.MAP;
+const BAGS = [{ size: 10, price: 0 }, { size: 15, price: 50 }, { size: 20, price: 120 }, { size: 30, price: 250 }];
+const BAG_SPOT = [-7.6, 1, 7.9];
+const SHREDDER = { x: 0, z: -5 }, MIRROR_Z = -.4, MAP = World.MAP;
 
 // ---------- meshes ----------
 function buildForest() {
@@ -77,6 +79,7 @@ function buildForest() {
   for (const z of [-.3, 7.3]) g.box([.66, .46, .76], [10.9, 1.5, z], 1.8, 3, .2).cyl(BARK, [8.9, 0, z], .12, .12, 3, 8);
   g.box([.45, .22, .65], [10.35, 3.15, 3.5], 3.7, .3, 8.2).box([.95, .75, .25], [8.5, 3.08, 3.5], .12, .22, 8.2);
   g.box([.55, .35, .65], [9.2, .35, 3.5], .6, .7, 7.1).box(WOOD, [9.2, .71, 3.5], .72, .04, 7.3);
+  g.cyl(BARK, [BAG_SPOT[0], 0, BAG_SPOT[2]], .3, .24, .8, 10).cyl(WOOD, [BAG_SPOT[0], .8, BAG_SPOT[2]], .34, .34, .04, 12);
   // shredder
   g.box([.9, .25, .2], [0, .55, -5], 1.5, 1.1, 1.1).box([.3, .32, .36], [0, 1.14, -5], 1.2, .08, .8);
   for (const [dx, dz, w, d] of [[-.7, 0, .12, 1.1], [.7, 0, .12, 1.1], [0, -.5, 1.5, .12], [0, .5, 1.5, .12]]) g.box([1, .8, .15], [dx, 1.32, -5 + dz], w, .44, d);
@@ -120,7 +123,7 @@ const frostLog = R.mesh(new Geo().cyl(ICE, [-.3, 0, 0], .11, .11, .6, 8, Q.axis(
 const arrowMesh = R.mesh(new Geo().box([.95, .2, .15], [0, 0, .025], .018, .012, .08)
   .cyl([.95, .2, .15], [0, 0, -.015], .035, 0, .065, 6, Q.axis(1, 0, 0, -Math.PI / 2)));
 const pane = R.mesh((() => { // mirror glass, painted sky colour before the reflection
-  const g = new Geo(), c = [.76, 1.14, 1.36], p = [[-13.03, .15], [-10.17, .15], [-10.17, 2.31], [-13.03, 2.31]].map(([x, y]) => [x, y, MIRROR_Z]);
+  const g = new Geo(), c = [.55, .82, .98], p = [[-13.03, .15], [-10.17, .15], [-10.17, 2.31], [-13.03, 2.31]].map(([x, y]) => [x, y, MIRROR_Z]);
   g.tri(p[0], p[2], p[1], c, [0, 0, 0], I); g.tri(p[0], p[3], p[2], c, [0, 0, 0], I); return g;
 })());
 const stumpMesh = R.mesh(new Geo().cyl(BARK, [0, 0, 0], .36, .34, .35, 9).cyl(WOOD, [0, .35, 0], .3, .3, .012, 9));
@@ -194,6 +197,7 @@ const helpSign = R.label(1.8, .95), shredSign = R.label(1.1, .55), wrist = R.lab
 const pcKeys = R.label(1.28, .8), pcScreen = R.label(1.1, .55);
 const hatShopSign = R.label(2.6, 1), hatSigns = HATS.map(() => R.label(.7, .35));
 hatShopSign.set(['HAT SHOP', 'Touch a hat, pull trigger']);
+const bagSign = R.label(1.3, .65);
 const boardSign = R.label(2, 1.6, 410), gateSign = R.label(4, 2);
 gateSign.set(['FROST FOREST', `Reach level ${MAP.level}`, 'Logs worth 15 coins']);
 helpSign.set(['LUMBER MONKEYS', 'Swing your axe to chop', 'Grip a log, drop it on your bag', 'Shred logs for coins and XP']);
@@ -204,8 +208,11 @@ shopSign.set(['TOOL SHOP', 'Touch a tool, pull trigger']);
 // ---------- state ----------
 let trees = new World(() => {}).trees, logs = new Map(), others = new Map(), world = null, ws = null, myId = 0;
 let isDev = false, devCode = '', coins = 0, bag = [], xp = 0, board = [];
+let bagLevel = 0;
+try { bagLevel = Math.max(0, Math.min(BAGS.length - 1, +localStorage.getItem('bagLevel') || 0)); } catch {}
+const bagMax = () => BAGS[bagLevel].size;
 try { coins = +localStorage.getItem('coins') || 0; xp = +localStorage.getItem('xp') || 0;
-  bag = [].concat(JSON.parse(localStorage.getItem('bag') || '[]')).map(v => v === 50 ? -15 : v).filter(v => [5, 15, -15, -25].includes(v)).slice(0, BAG_MAX); } catch {}
+  bag = [].concat(JSON.parse(localStorage.getItem('bag') || '[]')).map(v => v === 50 ? -15 : v).filter(v => [5, 15, -15, -25].includes(v)).slice(0, bagMax()); } catch {}
 let owned = [0], tool = 0;
 try {
   owned = [...new Set([0, ...JSON.parse(localStorage.getItem('owned') || '[]')])];
@@ -216,7 +223,7 @@ try {
   ownedHats = [...new Set([0, 1, ...JSON.parse(localStorage.getItem('hats') || '[]')])];
   hat = +(localStorage.getItem('hat') || 0); if (!ownedHats.includes(hat)) hat = 0;
 } catch {}
-const save = () => { try { localStorage.setItem('hats', JSON.stringify(ownedHats)); localStorage.setItem('hat', hat); localStorage.setItem('owned', JSON.stringify(owned)); localStorage.setItem('tool', tool); localStorage.setItem('coins', coins); localStorage.setItem('bag', JSON.stringify(bag)); localStorage.setItem('xp', xp); } catch {} };
+const save = () => { try { localStorage.setItem('hats', JSON.stringify(ownedHats)); localStorage.setItem('hat', hat); localStorage.setItem('owned', JSON.stringify(owned)); localStorage.setItem('tool', tool); localStorage.setItem('coins', coins); localStorage.setItem('bag', JSON.stringify(bag)); localStorage.setItem('bagLevel', bagLevel); localStorage.setItem('xp', xp); } catch {} };
 const nameEl = document.getElementById('name');
 let myName = 'Monkey' + Math.floor(100 + Math.random() * 900);
 try { myName = localStorage.getItem('name') || myName; localStorage.setItem('name', myName); } catch {}
@@ -233,7 +240,7 @@ function addXp(n) {
   if (levelOf(xp) > before) [500, 700, 1000].forEach((f, i) => setTimeout(() => beep(f, .2, 'triangle'), i * 120));
 }
 const me = { pos: [0, 0, 0], yaw: 0, vel: [0, 0, 0], history: [] };
-const mkHand = () => ({ p: [0, 1, 0], q: I, anchor: null, normal: null, grip: false, held: null, prevTip: null, button: null, prevRel: null, cool: 0, press: false, key: null, tapped: false });
+const mkHand = () => ({ p: [0, 1, 0], q: I, anchor: null, normal: null, grip: false, held: null, prevTip: null, button: null, victim: null, prevRel: null, cool: 0, press: false, key: null, tapped: false });
 const hands = [mkHand(), mkHand()];
 let head = { p: [0, 1.6, 0], q: I }, effects = [], shredTimer = 0, lastSend = 0, lastHit = 0;
 
@@ -295,8 +302,9 @@ function onMsg(m) {
   else if (m.t === 'logGone') logs.delete(m.id);
   else if (m.t === 'got') { const h = hands.find(h => h.waiting === m.id); if (h) { h.waiting = null; h.held = true; if (!h.grip) release(h); } }
   else if (m.t === 'pose') { const o = others.get(m.id); others.set(m.id, { p: m.p, show: o ? o.show : m.p.slice() }); }
-  else if (m.t === 'dev') { isDev = m.ok; note = m.ok ? 'Welcome, developer!' : 'Wrong code'; }
+  else if (m.t === 'dev') { isDev = m.ok; note = m.ok ? 'Developer ON! Look in the mirror' : m.set ? 'Wrong code' : 'DEV_CODE is not set on Render'; }
   else if (m.t === 'game') onGame(m);
+  else if (m.t === 'pop') onPop(m);
   else if (m.t === 'board') board = m.rows;
   else if (m.t === 'left') others.delete(m.id);
 }
@@ -371,7 +379,7 @@ function listen() {
 function collide(p, rad) {
   let q = p.slice(), n = null;
   const solids = trees.map(t => ({ x: t.x, z: t.z, r: t.hp > 0 ? .31 : .35, h: t.hp > 0 ? 4 : .36 }));
-  solids.push({ x: 3, z: -4.5, r: .12, h: 1.4 }, { x: JOIN[0], z: JOIN[2], r: .3, h: .8 });
+  solids.push({ x: BAG_SPOT[0], z: BAG_SPOT[2], r: .3, h: .8 }, { x: 3, z: -4.5, r: .12, h: 1.4 }, { x: JOIN[0], z: JOIN[2], r: .3, h: .8 });
   for (const c of solids) {
     const dx = q[0] - c.x, dz = q[2] - c.z, d = Math.hypot(dx, dz), side = c.r + rad - d, top = c.h + rad - q[1];
     if (side <= 0 || top <= 0) continue;
@@ -495,6 +503,12 @@ function shopHats(point, reach) {
   hat = i; save(); return true;
 }
 function shop(point, reach) {
+  if (V.len(V.sub(point, BAG_SPOT)) < reach) {
+    const next = BAGS[bagLevel + 1];
+    if (!next || coins < next.price) beep(90, .2);
+    else { coins -= next.price; bagLevel++; save(); beep(1500, .25, 'triangle'); }
+    return true;
+  }
   if (shopHats(point, Math.min(reach, point[0] > 0 ? 1.6 : 0))) return true;
   const i = TOOLS.findIndex((_, i) => V.len(V.sub(point, itemPos(i))) < reach);
   if (i < 0) return false;
@@ -512,7 +526,7 @@ function grab(h) {
 function release(h) {
   if (!h.held) return;
   h.held = null;
-  if (V.len(V.sub(h.p, bagPos())) < .35 && bag.length < BAG_MAX) { bag.push(h.value); save(); beep(330, .15, 'triangle'); }
+  if (V.len(V.sub(h.p, bagPos())) < .35 && bag.length < bagMax()) { bag.push(h.value); save(); beep(330, .15, 'triangle'); }
   else if (Math.hypot(h.p[0] - SHREDDER.x, h.p[2] - SHREDDER.z) < 1.1) pay(h.value);
   else send({ t: 'drop', x: h.p[0], z: h.p[2], v: h.value });
 }
@@ -530,8 +544,10 @@ function gameplay(dt) {
   }
   TOOLS.forEach((t, i) => itemSigns[i].set([t.name, tool === i ? 'EQUIPPED' : owned.includes(i) ? 'OWNED' : `${t.price} coins`, `Power ${t.dmg}`]));
   HATS.forEach((h, i) => hatSigns[i].set([h.name, hat === i ? 'WEARING' : ownedHats.includes(i) ? 'OWNED' : `${h.price} coins`]));
+  const next = BAGS[bagLevel + 1];
+  bagSign.set(['BAG UPGRADE', next ? `Holds ${next.size}: ${next.price} coins` : 'Biggest bag owned!', `Now: ${bagMax()} logs`]);
   drawComputer();
-  wrist.set(modeWrist() || [`Lv ${levelOf(xp)}  ${coins} coins`, `Bag ${bag.length}/${BAG_MAX}`, `Camp ${Math.round(Math.hypot(head.p[0], head.p[2]))} m`]);
+  wrist.set(modeWrist() || [`${isDev ? 'DEV  ' : ''}Lv ${levelOf(xp)}  ${coins} coins`, `Bag ${bag.length}/${bagMax()}`, `Camp ${Math.round(Math.hypot(head.p[0], head.p[2]))} m`]);
   boardSign.set(['LEADERBOARD', ...board.map((r, i) => `${i + 1}. ${r.name}  -  Lv ${levelOf(r.xp)}`)]);
   for (const e of effects) {
     e.life -= dt;
@@ -629,8 +645,10 @@ function scene() {
     const [x, , z] = hatPos(i), at = [x, .9, z], turn = yawQ(Math.PI / 2);
     items.push([looks[0].joint, M.trs([x, .84, z], I, [.11, .11, .11])], [hatMeshes[i], M.trs([x, .8, z], turn)]);
   });
+  items.push([bagMesh, M.trs([BAG_SPOT[0], 1.04, BAG_SPOT[2]], I, [1.4, 1.4, 1.4])]);
   const west = yawQ(-Math.PI / 2);
   const labels = [
+    [bagSign, M.trs([BAG_SPOT[0], 1.7, BAG_SPOT[2]], yawQ(facing(head.q)))],
     [hatShopSign, M.trs([8.4, 3.65, 3.5], west)],
     ...hatSigns.map((s, i) => [s, M.trs([8.86, .42, hatPos(i)[2]], west)]),
     [pcKeys, M.trs([4.02, PC.p[1], PC.p[2]], yawQ(PC.yaw))],

@@ -55,14 +55,15 @@ function onMessage(room, me, m) {
     if (Date.now() - (me.lastTry || 0) < 2000) return;
     me.lastTry = Date.now();
     me.dev = !!DEV_CODE && m.code.trim().toUpperCase() === DEV_CODE;
-    send(me, { t: 'dev', ok: me.dev });
+    send(me, { t: 'dev', ok: me.dev, set: !!DEV_CODE });
   } else if (m.t === 'mode') { if (m.join) room.game.join(me.id); else room.game.leave(me.id);
   } else if (m.t === 'pick' && Number.isInteger(m.monster)) { room.game.pick(me.id, m.monster);
   } else if (m.t === 'vote' && Number.isInteger(m.map)) { room.game.vote(me.id, m.map);
-  } else if (m.t === 'robot') { room.game.caughtByRobot(me.id);
+  } else if (m.t === 'robot') { room.game.soloOver(me.id);
+  } else if (m.t === 'role') { room.game.role(me.id);
   } else if (m.t === 'tag' && Number.isInteger(m.id)) {
     const other = room.players.get(m.id);
-    if (other?.pose && me.pose && Math.hypot(other.pose[0] - me.pose[0], other.pose[1] - me.pose[1], other.pose[2] - me.pose[2]) < 2.5) room.game.tag(me.id, m.id);
+    if (other?.pose && me.pose && Math.hypot(other.pose[0] - me.pose[0], other.pose[1] - me.pose[1], other.pose[2] - me.pose[2]) < 2.5) room.game.tag(me.id, m.id, m.part);
   } else if (m.t === 'hit' && Number.isInteger(m.id)) {
     if (Date.now() - me.lastHit < 250) return;
     me.lastHit = Date.now(); room.world.hit(m.id, m.d);

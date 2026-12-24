@@ -92,6 +92,7 @@ function devExtras(items, hp, hq) {
 }
 
 // ---------- game state ----------
+let dummies = [], pieces = [];
 let game = { phase: 'idle', members: [], map: 0, result: '' }, gameAt = 0, localGame = null, robot = null, sentTag = 0, shownRound = '';
 const myKey = () => ws && ws.readyState === 1 ? myId : 0;
 const mine = () => game.members.find(m => m[0] === myKey());
@@ -113,16 +114,18 @@ function sendMode(m) {
   if (m.t === 'mode') m.join ? localGame.join(0) : localGame.leave(0);
   if (m.t === 'pick') localGame.pick(0, m.monster);
   if (m.t === 'vote') localGame.vote(0, m.map);
-  if (m.t === 'robot') localGame.caughtByRobot(0);
+  if (m.t === 'robot') localGame.soloOver(0);
+  if (m.t === 'role') localGame.role(0);
 }
 function onGame(state) {
+  if (state.t === 'pop') return onPop(state);
   game = state; gameAt = performance.now();
   const m = mine();
   if (!m) return;
   // move to the right room when a round starts or ends
   const round = m[4] && game.phase === 'play' ? 'map' + game.map : 'lobby';
   if (round === shownRound) return;
-  shownRound = round; robot = null;
+  shownRound = round; robot = null; dummies = [];
   if (round === 'lobby') teleport(LOBBY.x, LOBBY.z + 4);
   else {
     const a = ARENAS[game.map];
@@ -138,7 +141,7 @@ function joinMode() {
 }
 function leaveMode() {
   sendMode({ t: 'mode', join: false });
-  game = { phase: 'idle', members: [], map: 0, result: '' }; shownRound = ''; robot = null;
+  game = { phase: 'idle', members: [], map: 0, result: '' }; shownRound = ''; robot = null; dummies = []; pieces = [];
   me.yaw = 0; teleport(0, 2);
 }
 
@@ -149,12 +152,17 @@ function buttons() {
   if (!inMode()) return [{ id: 'join', p: JOIN, r: .45, act: joinMode }];
   const i = zoneIndex(me.pos), list = [{ id: 'leave', p: leaveSpot(ZONES[i]), r: .55, act: leaveMode }];
   if (i === 0) {
+    list.push({ id: 'role', p: [LOBBY.x - 8, .9, LOBBY.z], r: .65, act: () => sendMode({ t: 'role' }) });
     MONSTERS.forEach((_, k) => list.push({ id: 'pick' + k, p: [LOBBY.x - 4.5 + k * 3, .8, LOBBY.z - 7], r: .6, act: () => sendMode({ t: 'pick', monster: k }) }));
     MAPS.forEach((_, k) => list.push({ id: 'vote' + k, p: [LOBBY.x + 8, .9, LOBBY.z - 3 + k * 3], r: .65, act: () => sendMode({ t: 'vote', map: k }) }));
   }
   return list;
 }
 function press(point, reach) {
+  if (hunting()) { // keyboard preview: E pops whoever is close
+    const near = survivors().find(s => Math.hypot(s.p[0] - head.p[0], s.p[2] - head.p[2]) < 1.8);
+    if (near) { pop(near, 'body'); return true; }
+  }
   const hit = buttons().find(b => V.len(V.sub(point, b.p)) < Math.max(b.r, reach || 0));
   if (!hit) return false;
   beep(800, .1, 'triangle'); hit.act(); return true;
@@ -166,25 +174,93 @@ function modeUpdate(dt) {
     if (id && id !== h.button) { beep(800, .1, 'triangle'); hit.act(); }
     h.button = id;
   }
+  movePieces(dt);
   const m = mine();
   if (game.phase !== 'play' || !m || !m[4] || !inMode()) return;
-  // you're a monster: touching a survivor catches them
-  if (m[3] && !frozen() && performance.now() - sentTag > 300) {
-    for (const [id, o] of others) {
-      const other = memberOf(id);
-      if (!other || other[3] || !other[4]) continue;
-      const chest = [o.p[0], o.p[1] - .22, o.p[2]];
-      if (hands.some(h => V.len(V.sub(h.p, chest)) < .45 || V.len(V.sub(h.p, o.p.slice(0, 3))) < .4)) { sentTag = performance.now(); send({ t: 'tag', id }); break; }
+  const alone = game.members.filter(x => x[4]).length === 1;
+  if (alone && m[3]) runDummies(dt);
+  // you're the monster: grab a monkey with GRIP, then pull hard to pop it apart
+  for (const h of hands) {
+    if (!h.grip || !hunting()) { h.victim = null; continue; }
+    const pull = V.sub(h.p, head.p);
+    if (!h.victim) {
+      for (const s of survivors()) {
+        const part = V.len(V.sub(h.p, s.p.slice(0, 3))) < .32 ? 'head' : V.len(V.sub(h.p, [s.p[0], s.p[1] - .25, s.p[2]])) < .45 ? 'body' : null;
+        if (part) { h.victim = { id: s.id, part, start: pull }; beep(200, .1); break; }
+      }
+    } else if (V.len(V.sub(pull, h.victim.start)) > .3) {
+      const s = survivors().find(s => s.id === h.victim.id);
+      if (s) pop(s, h.victim.part);
+      h.victim = null;
     }
   }
   // playing alone: a robot monster chases you
-  if (game.members.filter(x => x[4]).length === 1 && !m[3]) {
+  if (alone && !m[3]) {
     const a = ARENAS[game.map];
     if (!robot) robot = { p: [a.x, 1, a.z - 13], wait: 5 };
     if ((robot.wait -= dt) > 0) return;
     const to = V.sub(head.p, robot.p), d = V.len(to);
     robot.p = V.add(robot.p, V.mul(V.norm(to), Math.min(d, 2.1 * dt))); // floats over walls, so keep moving!
     if (d < .5) { robot = null; beep(70, .8, 'sawtooth', .3); sendMode({ t: 'robot' }); }
+  }
+}
+
+// ---------- popping monkeys apart (toy style) ----------
+const hunting = () => { const m = mine(); return !!(m && m[3] && m[4] && game.phase === 'play' && inMode() && !frozen()); };
+function survivors() {
+  if (dummies.length) return dummies;
+  return [...others].filter(([id]) => { const x = memberOf(id); return x && x[4] && !x[3]; }).map(([id, o]) => ({ id, p: o.p }));
+}
+function pop(s, part) {
+  if (performance.now() - sentTag < 400) return;
+  sentTag = performance.now();
+  if (!dummies.length) return send({ t: 'tag', id: s.id, part });
+  onPop({ id: s.id, part });
+  dummies = dummies.filter(d => d.id !== s.id);
+  if (!dummies.length) sendMode({ t: 'robot' });
+}
+const rand = n => (Math.random() - .5) * n;
+function onPop({ id, part }) {
+  beep(320, .25, 'square', .25); setTimeout(() => beep(900, .2, 'triangle'), 80);
+  const dummy = dummies.find(d => d.id === id), p = id === myKey() && !dummy ? null : dummy ? dummy.p : others.get(id)?.p;
+  const at = p ? p.slice(0, 3) : [head.p[0], head.p[1] - .2, head.p[2] - 1];
+  for (let i = 0; i < 40; i++) pieces.push({ kind: 'confetti', color: i % 4, p: at.slice(), v: [rand(4), 1 + Math.random() * 3, rand(4)], life: 1.5 });
+  if (!p) return;
+  const look = looks[p[22]] || looks[0], chest = [at[0], at[1] - .2, at[2]], hips = [at[0], at[1] - .45, at[2]];
+  const add = (mesh, from, v, scale, rest) => pieces.push({ mesh, p: from.slice(), v, scale, rest, life: 6, spin: rand(14) });
+  add(look.head, at, part === 'head' ? [rand(2), 4, rand(2)] : [rand(1), 2, rand(1)], 1, .18);
+  if (part === 'head') add(look.torso, chest, [rand(1), 1, rand(1)], 1, .2);
+  else {
+    add(look.torso, chest, [-1.5, 2.5, rand(1)], 1, .2);
+    add(look.joint, hips, [1.5, 1.5, rand(1)], .17, .16);
+  }
+  for (const s of [-1, 1]) add(look.hand, chest, [s * 2 + rand(1), 2, rand(2)], 1.2, .07);
+}
+function movePieces(dt) {
+  for (const b of pieces) {
+    b.life -= dt; b.v[1] -= 9.8 * dt; b.p = V.add(b.p, V.mul(b.v, dt));
+    const floor = b.rest || .02;
+    if (b.p[1] < floor) { b.p[1] = floor; b.v = [b.v[0] * .7, -b.v[1] * .5, b.v[2] * .7]; b.spin *= .7; }
+    b.angle = (b.angle || 0) + (b.spin || 8) * dt;
+  }
+  pieces = pieces.filter(b => b.life > 0);
+}
+// practice monkeys for when you're the only player
+function runDummies(dt) {
+  const a = ARENAS[game.map];
+  if (!dummies.length) dummies = [-5, 0, 5].map((x, i) => ({ id: 'dummy' + i, x: a.x + x, z: a.z + 8, turn: i, p: [] }));
+  for (const d of dummies) {
+    const dx = d.x - head.p[0], dz = d.z - head.p[2], dist = Math.hypot(dx, dz);
+    d.turn += dt * rand(4);
+    const scared = dist < 6 && dist > .9, speed = scared ? 1.5 : .5; // they freeze with fright up close
+    const dir = scared ? Math.atan2(dx, dz) + Math.sin(d.turn) * .7 : d.turn;
+    if (dist > .9) { d.x += Math.sin(dir) * speed * dt; d.z += Math.cos(dir) * speed * dt; }
+    const hit = collide([d.x, .5, d.z], .3);
+    if (hit) { d.x = hit.p[0]; d.z = hit.p[2]; }
+    d.x = Math.max(a.x - 15, Math.min(a.x + 15, d.x)); d.z = Math.max(a.z - 15, Math.min(a.z + 15, d.z));
+    const q = yawQ(dist < 2 ? Math.atan2(dx, dz) : dir + Math.PI), at = v => V.add([d.x, .85, d.z], Q.rot(q, v));
+    d.p = [d.x, .85, d.z, ...q, ...at([-.35, -.4, -.15]), ...q, ...at([.35, -.4, -.15]), ...q, -1, +d.id.slice(5) + 4, 0, 0, 0];
+    d.p.id = d.id;
   }
 }
 
@@ -196,11 +272,13 @@ const propsMesh = R.mesh((() => {
   for (const x of [-1, 1]) g.cyl(stone, [JOIN[0] + x, 0, JOIN[2] + .35], .09, .09, 2.9, 7);
   statueSpots.forEach(p => g.cyl(stone, [p[0], 0, p[2]], .6, .45, 1.1, 10));
   MAPS.forEach((_, k) => g.cyl(stone, [LOBBY.x + 8, 0, LOBBY.z - 3 + k * 3], .5, .35, .75, 10).cyl([.2, .75, .35], [LOBBY.x + 8, .75, LOBBY.z - 3 + k * 3], .3, .26, .15, 12));
+  g.cyl(stone, [LOBBY.x - 8, 0, LOBBY.z], .5, .35, .75, 10).cyl(red, [LOBBY.x - 8, .75, LOBBY.z], .3, .26, .15, 12);
   for (const z of ZONES) { const p = leaveSpot(z); g.cyl(stone, [p[0], 0, p[2]], .3, .2, .9, 8).cyl([1, .75, .1], [p[0], .9, p[2]], .2, .17, .14, 12); }
   return g;
 })());
+const confetti = [[1, .85, .1], [.2, .7, 1], [1, .4, .7], [.4, .9, .3]].map(c => R.mesh(new Geo().box(c, [0, 0, 0], .06, .012, .04)));
 const modeSign = R.label(2.2, 1), lobbySign = R.label(5, 2.6, 270), pickSigns = MONSTERS.map(() => R.label(1.3, .55)), voteSigns = MAPS.map(() => R.label(1.6, .8));
-const leaveSign = R.label(1, .5), resultSign = R.label(2.4, 1.2);
+const roleSign = R.label(1.7, .85), leaveSign = R.label(1, .5), resultSign = R.label(2.4, 1.2);
 modeSign.set(['MONSTER TAG', 'Touch the red button to JOIN']);
 leaveSign.set(['LEAVE', 'Back to camp']);
 function modeScene(items, labels) {
@@ -218,15 +296,22 @@ function modeScene(items, labels) {
     pickSigns[k].set([MONSTERS[k].name, m && m[1] === k ? 'YOUR PICK' : 'Touch to pick']);
     labels.push([pickSigns[k], M.trs([p[0], 2.45, p[2]])]);
   });
+  roleSign.set(['BE THE MONSTER', m && m[5] ? 'ON: you asked' : 'Touch to turn on']);
+  labels.push([roleSign, M.trs([LOBBY.x - 8, 1.85, LOBBY.z], yawQ(Math.PI / 2))]);
   MAPS.forEach((name, k) => {
     voteSigns[k].set([name, `${count(k)} vote${count(k) === 1 ? '' : 's'}`, m && m[2] === k ? 'YOUR VOTE' : '']);
     labels.push([voteSigns[k], M.trs([LOBBY.x + 8.4, 1.75, LOBBY.z - 3 + k * 3], yawQ(-Math.PI / 2))]);
   });
   lobbySign.set(game.phase === 'play' ? ['Round in progress', 'You join the next one', `${secs}s left`]
-    : [game.result || 'MONSTER TAG', `Round starts in ${secs}s`, 'Pick a monster (back)', 'Vote for a map (right side)', `${game.members.length} playing`]);
+    : [game.result || 'MONSTER TAG', `Round starts in ${secs}s`, 'Pick a monster (back)', 'Vote for a map (right side)', 'BE THE MONSTER (left side)', `${game.members.length} playing`]);
   labels.push([lobbySign, M.trs([LOBBY.x - 10.6, 2.6, LOBBY.z], yawQ(Math.PI / 2))]);
   const zone = ZONES[zoneIndex(me.pos)], l = leaveSpot(zone);
   labels.push([leaveSign, M.trs([l[0], 1.65, l[2]], yawQ(facing(head.q)))]);
+  for (const d of dummies) if (d.p.length) monkey(items, d.p, -1, false);
+  for (const b of pieces) {
+    if (b.kind) items.push([confetti[b.color], M.trs(b.p, Q.axis(.6, .8, 0, b.angle))]);
+    else items.push([b.mesh, M.trs(b.p, Q.axis(.8, 0, .6, b.angle), [b.scale, b.scale, b.scale])]);
+  }
   if (robot) {
     const q = yawQ(Math.atan2(robot.p[0] - head.p[0], robot.p[2] - head.p[2]));
     items.push([monsterLooks[m[1]].head, M.trs(robot.p, q, [2, 2, 2])]);
@@ -234,7 +319,7 @@ function modeScene(items, labels) {
   if (game.phase === 'play' && zoneIndex(me.pos) > 0 && m) { // short message in front of you
     const elapsed = 120000 - timeLeft();
     if (elapsed < 6000) {
-      resultSign.set(m[3] ? ['YOU ARE THE MONSTER', `Wait ${Math.max(1, Math.ceil((5000 - elapsed) / 1000))}...`, 'Then tag everyone!'] : ['RUN!', 'A monster is coming']);
+      resultSign.set(m[3] ? ['YOU ARE THE MONSTER', `Wait ${Math.max(1, Math.ceil((5000 - elapsed) / 1000))}...`, 'GRIP a monkey and pull!'] : ['RUN!', 'A monster is coming']);
       labels.push([resultSign, M.trs(V.add(head.p, Q.rot(yawQ(facing(head.q)), [0, .35, -2.2])), yawQ(facing(head.q)))]);
     }
   }
@@ -244,5 +329,5 @@ function modeWrist() {
   if (!inMode() || !m) return null;
   const secs = Math.ceil(timeLeft() / 1000);
   if (game.phase !== 'play' || !m[4]) return ['Monster Tag', `Next: ${secs}s`];
-  return [m[3] ? 'MONSTER' : 'SURVIVOR', `${secs}s left`, `${game.members.filter(x => x[4] && !x[3]).length} survivors`];
+  return [m[3] ? 'MONSTER' : 'SURVIVOR', `${secs}s left`, `${dummies.length || game.members.filter(x => x[4] && !x[3]).length} survivors`];
 }

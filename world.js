@@ -63,12 +63,12 @@
     state() {
       const now = Date.now();
       return { t: 'game', phase: this.phase, left: Math.max(0, this.ends - now), freeze: Math.max(0, (this.freezeUntil || 0) - now), map: this.map, result: this.result,
-        members: [...this.members].map(([id, m]) => [id, m.monster, m.vote, m.it ? 1 : 0, m.playing ? 1 : 0]) };
+        members: [...this.members].map(([id, m]) => [id, m.monster, m.vote, m.it ? 1 : 0, m.playing ? 1 : 0, m.wants ? 1 : 0]) };
     }
     changed() { this.emit(this.state()); }
     join(id) {
       if (this.members.has(id)) return;
-      this.members.set(id, { monster: 0, vote: -1, it: false, playing: false });
+      this.members.set(id, { monster: 0, vote: -1, it: false, playing: false, wants: false });
       if (this.phase === 'idle') this.startVote();
       this.changed();
     }
@@ -80,6 +80,7 @@
     }
     pick(id, monster) { const m = this.members.get(id); if (m && monster >= 0 && monster < 4) { m.monster = monster | 0; this.changed(); } }
     vote(id, map) { const m = this.members.get(id); if (m && this.phase === 'vote' && map >= 0 && map < 3) { m.vote = map | 0; this.changed(); } }
+    role(id) { const m = this.members.get(id); if (m) { m.wants = !m.wants; this.changed(); } }
     startVote() {
       this.phase = 'vote'; this.ends = Date.now() + VOTE_MS;
       for (const m of this.members.values()) { m.vote = -1; m.it = m.playing = false; }
@@ -92,16 +93,18 @@
       this.phase = 'play'; this.result = ''; this.ends = Date.now() + PLAY_MS; this.freezeUntil = Date.now() + HEAD_START;
       const all = [...this.members.values()];
       all.forEach(m => { m.playing = true; m.it = false; });
-      if (all.length > 1) all[Math.floor(Math.random() * all.length)].it = true; // alone: a robot monster chases you
+      const wanting = all.filter(m => m.wants), pool = wanting.length ? wanting : all;
+      // alone: you're the monster only if you asked to be, otherwise a robot monster chases you
+      if (all.length > 1 || wanting.length) pool[Math.floor(Math.random() * pool.length)].it = true;
     }
-    tag(by, target) {
+    tag(by, target, part) {
       const a = this.members.get(by), b = this.members.get(target);
       if (this.phase !== 'play' || Date.now() < this.freezeUntil || !a || !a.it || !b || !b.playing || b.it) return;
-      b.it = true; this.check(); this.changed();
+      b.it = true; this.emit({ t: 'pop', id: target, part: part === 'head' ? 'head' : 'body' }); this.check(); this.changed();
     }
-    caughtByRobot(id) {
+    soloOver(id) { // the client ran the robot (or the practice monkeys) and the round is over
       if (this.phase === 'play' && this.members.size && [...this.members.values()].filter(m => m.playing).length === 1 && this.members.get(id)?.playing)
-        { this.finish('The monster caught you!'); this.changed(); }
+        { this.finish(this.members.get(id).it ? 'You got them all!' : 'The monster caught you!'); this.changed(); }
     }
     check() {
       const playing = [...this.members.values()].filter(m => m.playing);

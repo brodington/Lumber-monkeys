@@ -34,13 +34,23 @@ const M = {
   },
 };
 
-// Geometry: flat list of x,y,z, nx,ny,nz, r,g,b per vertex
+// Guess a surface from its colour: 1 leaves and grass, 2 bark and fur, 3 cut wood, 4 stone, 5 unlit, 0 cloth
+function materialOf([r, g, b]) {
+  if (r === .55 && g === .82 && b === .98) return 5; // mirror sky
+  if (g > r * 1.2 && g > b * 1.2) return 1;
+  if (r > g && g > b && r < .75 && g < r * .75) return 2;
+  if (r > .85 && g > .55 && g < .82 && b < .55) return 3;
+  if (Math.max(r, g, b) - Math.min(r, g, b) < .14 && r < .75 && r > .25) return 4;
+  return 0;
+}
+// Geometry: flat list of x,y,z, nx,ny,nz, r,g,b, material per vertex
 class Geo {
   constructor() { this.v = []; }
   tri(a, b, c, col, p, q) {
     const pts = [a, b, c].map(v => V.add(Q.rot(q, v), p));
     const n = V.norm(V.cross(V.sub(pts[1], pts[0]), V.sub(pts[2], pts[0])));
-    for (const v of pts) this.v.push(...v, ...n, ...col);
+    const mat = materialOf(col);
+    for (const v of pts) this.v.push(...v, ...n, ...col, mat);
   }
   // cylinder along +Y from y=0 to h; r1 = 0 makes a cone
   cyl(col, p, r0, r1, h, n = 8, q = [0, 0, 0, 1]) {
@@ -91,11 +101,31 @@ class Renderer {
       gl.linkProgram(p); return p;
     };
     this.solid = prog(
-      `attribute vec3 p,n,c; uniform mat4 vp,m; varying vec3 col; varying float fog, wz;
-       void main(){ wz=(m*vec4(p,1.)).z; vec3 N=normalize(mat3(m)*n); float l=dot(N,normalize(vec3(.4,.9,.3)));
-       col=c*(l>.45?1.08:l>0.?.9:.72); gl_Position=vp*m*vec4(p,1.); fog=clamp((gl_Position.w-18.)/45.,0.,.85); }`,
-      `precision mediump float; varying vec3 col; varying float fog, wz; uniform float clipZ;
-       void main(){ if(wz>clipZ) discard; gl_FragColor=vec4(mix(col,vec3(.55,.82,.98),fog),1.); }`);
+      `attribute vec3 p,n,c; attribute float t; uniform mat4 vp,m; varying vec3 col,q; varying float fog, wz, lit, mat;
+       void main(){ vec4 w=m*vec4(p,1.); wz=w.z; vec3 N=normalize(mat3(m)*n);
+       lit=.62+.45*max(dot(N,normalize(vec3(.4,.9,.3))),0.)+.08*N.y; col=c; mat=t;
+       q=p*vec3(length(m[0].xyz),length(m[1].xyz),length(m[2].xyz)); gl_Position=vp*w; fog=clamp((gl_Position.w-18.)/45.,0.,.85); }`,
+      `#ifdef GL_FRAGMENT_PRECISION_HIGH
+       precision highp float;
+       #else
+       precision mediump float;
+       #endif
+       varying vec3 col,q; varying float fog, wz, lit, mat; uniform float clipZ;
+       float hash(vec3 p){ p=fract(p*.3183+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+       float noise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
+         return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x), mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+                    mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x), mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y), f.z); }
+       void main(){ if(wz>clipZ) discard;
+         if(mat>4.5){ gl_FragColor=vec4(col,1.); return; }
+         float d;
+         if(mat<.5) d=(noise(q*55.)-.5)*.16;
+         else if(mat<1.5) d=(noise(q*17.)-.5)*.42+(noise(q*3.1)-.5)*.3+(noise(q*.6)-.5)*.2;
+         else if(mat<2.5) d=(noise(q*vec3(34.,5.,34.))-.5)*.55+(noise(q*9.)-.5)*.18;
+         else if(mat<3.5) d=sin(length(q.xz)*140.+noise(q*8.)*5.)*.08+(noise(q*30.)-.5)*.14;
+         else d=(noise(q*7.)-.5)*.3+(noise(q*31.)-.5)*.18;
+         d*=1.-clamp((1./gl_FragCoord.w-8.)/22.,0.,.75); // calmer far away, so it doesn't shimmer
+         vec3 shade=col*lit*(1.+d);
+         gl_FragColor=vec4(mix(shade,vec3(.55,.82,.98),fog),1.); }`);
     this.text = prog(
       `attribute vec2 p; uniform mat4 vp,m; varying vec2 uv;
        void main(){ uv=vec2(p.x+.5,.5-p.y); gl_Position=vp*m*vec4(p,0.,1.); }`,
@@ -107,7 +137,7 @@ class Renderer {
   mesh(geo) {
     const gl = this.gl, buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.v), gl.STATIC_DRAW);
-    return { buf, count: geo.v.length / 9 };
+    return { buf, count: geo.v.length / 10 };
   }
   label(w, h, ch = 256) {
     const gl = this.gl, c = document.createElement('canvas'); c.width = 512; c.height = ch;
@@ -151,7 +181,7 @@ class Renderer {
     const paint = list => {
       for (const [mesh, m] of list) {
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
-        used[0] = attr(p, 'p', 3, 36, 0); used[1] = attr(p, 'n', 3, 36, 12); used[2] = attr(p, 'c', 3, 36, 24);
+        used[0] = attr(p, 'p', 3, 40, 0); used[1] = attr(p, 'n', 3, 40, 12); used[2] = attr(p, 'c', 3, 40, 24); used[3] = attr(p, 't', 1, 40, 36);
         gl.uniformMatrix4fv(um, false, m); gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
       }
     };
