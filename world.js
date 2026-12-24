@@ -1,6 +1,6 @@
 // Shared game rules. Runs on the server (multiplayer) and in the browser (solo).
 (function (root) {
-  const LOGS_PER_TREE = 3, RESPAWN = 20000, MAX_LOGS = 150;
+  const LOGS_PER_TREE = 3, RESPAWN = 20000, MAX_LOGS = 150, GOLD_CHANCE = 1 / 10, GOLD_VALUE = 50;
   const MAP = { camp: 50, frostZ: -72, frost: 26, level: 5 };
   function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
   function makeTrees() {
@@ -9,6 +9,7 @@
       for (let tries = 0, n = 0; n < count && tries < 9000; tries++) {
         const [x, z] = pick();
         if (x > -15 && x < -6.5 && z > -5 && z < 9) continue; // shop and mirror
+        if (x > 6.5 && x < 15 && z > -4 && z < 10) continue; // hat shop
         if (trees.some(t => Math.hypot(t.x - x, t.z - z) < 3.2)) continue;
         trees.push({ id: trees.length, x, z, kind: kind(), hp, max: hp, logValue, fellAt: 0 }); n++;
       }
@@ -22,7 +23,7 @@
     return trees;
   }
   class World {
-    constructor(emit) { this.emit = emit; this.trees = makeTrees(); this.logs = new Map(); this.nextLog = 1; }
+    constructor(emit) { this.emit = emit; this.trees = makeTrees(); this.trees.forEach(t => t.gold = Math.random() < GOLD_CHANCE); this.logs = new Map(); this.nextLog = 1; }
     snapshot() { return { trees: this.trees.map(t => ({ ...t })), logs: [...this.logs.values()] }; }
     addLog(x, z, yaw, v = 5) {
       if (this.logs.size >= MAX_LOGS) {
@@ -40,13 +41,13 @@
       t.fellAt = Date.now();
       for (let i = 0; i < LOGS_PER_TREE; i++) {
         const a = Math.random() * Math.PI * 2;
-        this.addLog(t.x + Math.cos(a) * (0.8 + i * 0.2), t.z + Math.sin(a) * (0.8 + i * 0.2), Math.random() * Math.PI, t.logValue);
+        this.addLog(t.x + Math.cos(a) * (0.8 + i * 0.2), t.z + Math.sin(a) * (0.8 + i * 0.2), Math.random() * Math.PI, t.gold ? GOLD_VALUE : t.logValue);
       }
     }
     take(id) { if (!this.logs.delete(id)) return false; this.emit({ t: 'logGone', id }); return true; }
     tick() {
       for (const t of this.trees) if (t.hp <= 0 && Date.now() - t.fellAt > RESPAWN) {
-        t.hp = t.max; this.emit({ t: 'tree', id: t.id, hp: t.hp });
+        t.hp = t.max; t.gold = Math.random() < GOLD_CHANCE; this.emit({ t: 'tree', id: t.id, hp: t.hp, gold: t.gold });
       }
     }
   }

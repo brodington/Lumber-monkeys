@@ -45,7 +45,7 @@ function onMessage(room, me, m) {
       room.board.set(name, Math.max(room.board.get(name) || 0, Math.min(1e7, Math.floor(m.xp))));
       sendBoard(room);
     }
-  } else if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 23 && m.p.every(Number.isFinite)) {
+  } else if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 24 && m.p.every(Number.isFinite)) {
     room.players.forEach(p => { if (p !== me) send(p, { t: 'pose', id: me.id, p: m.p }); });
   } else if (m.t === 'hit' && Number.isInteger(m.id)) {
     if (Date.now() - me.lastHit < 250) return;
@@ -54,7 +54,7 @@ function onMessage(room, me, m) {
     if (room.world.take(m.id) && ++me.held) send(me, { t: 'got', id: m.id });
   } else if (m.t === 'drop' && Number.isFinite(m.x) && Number.isFinite(m.z) && me.held > 0) {
     me.held--; const clamp = v => Math.max(-110, Math.min(110, v));
-    room.world.addLog(clamp(m.x), clamp(m.z), 0, m.v === 15 ? 15 : 5);
+    room.world.addLog(clamp(m.x), clamp(m.z), 0, m.v === 50 || m.v === 15 ? m.v : 5);
   }
 }
 
@@ -75,8 +75,9 @@ server.on('upgrade', (req, socket) => {
     while (buf.length >= 2) {
       const op = buf[0] & 15, masked = buf[1] & 128;
       let len = buf[1] & 127, at = 2;
+      if (len === 127) return socket.destroy(); // huge frames are never valid here
       if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; }
-      if (!masked || len === 127 || len > 4096) return socket.destroy();
+      if (!masked || len > 4096) return socket.destroy();
       if (buf.length < at + 4 + len) return;
       const mask = buf.subarray(at, at + 4), body = Buffer.from(buf.subarray(at + 4, at + 4 + len));
       for (let i = 0; i < body.length; i++) body[i] ^= mask[i % 4];
