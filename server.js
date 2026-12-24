@@ -1,0 +1,84 @@
+// Run with: node server.js   (no npm install needed)
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const World = require('./world.js');
+const PORT = process.env.PORT || 3000;
+const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js' };
+const rooms = new Map();
+
+const server = http.createServer((req, res) => {
+  const file = FILES[req.url.split('?')[0]];
+  if (!file) { res.writeHead(404); return res.end('Not found'); }
+  res.writeHead(200, { 'Content-Type': file.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+  fs.createReadStream(path.join(__dirname, file)).pipe(res);
+});
+
+function frame(data, op = 1) {
+  const n = data.length;
+  const head = n < 126 ? Buffer.from([128 | op, n])
+    : n < 65536 ? Buffer.from([128 | op, 126, n >> 8, n & 255])
+    : Buffer.concat([Buffer.from([128 | op, 127, 0, 0, 0, 0]), Buffer.from([n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255])]);
+  return Buffer.concat([head, data]);
+}
+const send = (p, msg) => { if (!p.socket.destroyed) p.socket.write(frame(Buffer.from(JSON.stringify(msg)))); };
+
+function getRoom(code) {
+  let room = rooms.get(code);
+  if (!room) {
+    room = { players: new Map(), nextId: 1 };
+    room.world = new World(msg => room.players.forEach(p => send(p, msg)));
+    rooms.set(code, room);
+  }
+  return room;
+}
+
+function onMessage(room, me, m) {
+  if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 22 && m.p.every(Number.isFinite)) {
+    room.players.forEach(p => { if (p !== me) send(p, { t: 'pose', id: me.id, p: m.p }); });
+  } else if (m.t === 'hit' && Number.isInteger(m.id)) {
+    if (Date.now() - me.lastHit < 250) return;
+    me.lastHit = Date.now(); room.world.hit(m.id);
+  } else if (m.t === 'take' && Number.isInteger(m.id)) {
+    if (room.world.take(m.id) && ++me.held) send(me, { t: 'got', id: m.id });
+  } else if (m.t === 'drop' && Number.isFinite(m.x) && Number.isFinite(m.z) && me.held > 0) {
+    me.held--; room.world.addLog(Math.max(-29, Math.min(29, m.x)), Math.max(-29, Math.min(29, m.z)), 0);
+  }
+}
+
+server.on('upgrade', (req, socket) => {
+  const key = req.headers['sec-websocket-key'];
+  if (!key) return socket.destroy();
+  const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
+  const code = (new URL(req.url, 'http://x').searchParams.get('room') || 'forest').slice(0, 16);
+  const room = getRoom(code);
+  if (room.players.size >= 10) return socket.end(frame(Buffer.alloc(0), 8));
+  const me = { id: room.nextId++, socket, lastHit: 0, held: 0 };
+  room.players.set(me.id, me);
+  send(me, { t: 'welcome', id: me.id, ...room.world.snapshot() });
+  let buf = Buffer.alloc(0);
+  socket.on('data', d => {
+    buf = Buffer.concat([buf, d]);
+    while (buf.length >= 2) {
+      const op = buf[0] & 15, masked = buf[1] & 128;
+      let len = buf[1] & 127, at = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; }
+      if (!masked || len === 127 || len > 4096) return socket.destroy();
+      if (buf.length < at + 4 + len) return;
+      const mask = buf.subarray(at, at + 4), body = Buffer.from(buf.subarray(at + 4, at + 4 + len));
+      for (let i = 0; i < body.length; i++) body[i] ^= mask[i % 4];
+      buf = buf.subarray(at + 4 + len);
+      if (op === 8) return socket.end(frame(Buffer.alloc(0), 8));
+      if (op === 9) socket.write(frame(body, 10));
+      if (op === 1) { try { onMessage(room, me, JSON.parse(body)); } catch {} }
+    }
+  });
+  socket.on('error', () => socket.destroy());
+  socket.on('close', () => {
+    room.players.delete(me.id);
+    room.players.forEach(p => send(p, { t: 'left', id: me.id }));
+    if (!room.players.size) rooms.delete(code);
+  });
+});
+
+setInterval(() => rooms.forEach(r => r.world.tick()), 1000);
+server.listen(PORT, () => console.log('Lumber Monkeys running on http://localhost:' + PORT));

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumber Monkeys</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 15px sans-serif; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  #hud { position: fixed; top: 10px; left: 10px; max-width: 320px; background: #f3d9a4; border: 3px solid #5b3a1e; border-radius: 10px; padding: 10px; color: #3b2412; }
+  button { font: bold 18px sans-serif; padding: 8px 18px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <b>Lumber Monkeys</b><br><span id="status">Connecting...</span><br>
+  <button id="vr" disabled>No VR headset found</button><br>
+  <small>Desktop: WASD move, drag to look, click to chop, E to grab or drop, Space to jump</small>
+</div>
+<script src="world.js"></script>
+<script src="engine.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
