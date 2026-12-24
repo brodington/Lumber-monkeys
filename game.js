@@ -23,13 +23,18 @@ const HATS = [
 const hatPos = i => [9.2, .9, .3 + i * .8];
 const itemPos = i => [-8.75, 1, .9 + i * 1.75];
 const BAGS = [{ size: 10, price: 0 }, { size: 15, price: 50 }, { size: 20, price: 120 }, { size: 30, price: 250 }];
-const BAG_SPOT = [-7.6, 1, 7.9];
+const BAG_SPOT = [-3, 1, 1.6];
 const SHREDDER = { x: 0, z: -5 }, MIRROR_Z = -.4, MAP = World.MAP;
 
 // ---------- meshes ----------
 function buildForest() {
   const g = new Geo(); let s = 99; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  g.cyl([.45, .76, .28], [0, -1, 0], 125, 125, 1, 48);
+  g.cyl([.45, .76, .28], [0, -1, 0], 175, 175, 1, 64);
+  g.cyl([.24, .34, .26], [0, -.5, MAP.darkZ], MAP.dark + 2, MAP.dark + 2, .501, 48);
+  for (let i = 0; i < 1100; i++) { // tufts of grass
+    const a = r() * 6.283, d = 5.6 + Math.sqrt(r()) * 44, x = Math.cos(a) * d, z = Math.sin(a) * d;
+    for (let k = -1; k < 2; k++) g.cyl([.36 + r() * .1, .68 + r() * .14, .2], [x + k * .035, 0, z + r() * .05], .018, 0, .1 + r() * .16, 3, Q.axis(r() - .5, 0, k * .7, .45));
+  }
   g.cyl([.9, .94, 1], [0, -.5, MAP.frostZ], MAP.frost + 2, MAP.frost + 2, .503, 40);
   g.cyl([.8, .65, .42], [0, 0, 0], 5.5, 5.5, .004, 24);
   g.box([.8, .65, .42], [0, .002, -27], 2, .004, 43); // path to the Frost Forest
@@ -43,15 +48,15 @@ function buildForest() {
       g.ball([1, 1, 1], [x + .08, .39, z + .05], .04).ball([1, 1, 1], [x - .09, .37, z - .04], .035);
     } else g.cyl([.35, .66, .2], [x, 0, z], .06, 0, .15 + r() * .15, 4);
   }
-  // border forests around both areas
-  for (const [cz, rad, other, orad, n, frost] of [[0, MAP.camp, MAP.frostZ, MAP.frost, 72, false], [MAP.frostZ, MAP.frost, 0, MAP.camp, 40, true]])
-    for (let i = 0; i < n; i++) {
-      const a = i / n * 6.283, x = Math.cos(a) * (rad + 2), z = cz + Math.sin(a) * (rad + 2), h = 4 + r() * 3;
-      if (Math.hypot(x, z - other) < orad + 1) continue;
-      g.cyl(BARK, [x, 0, z], .6, .5, 2);
-      for (let k = 0; k < 3; k++) g.cyl(frost ? ICE : LEAF[2], [x, 1.5 + k * h * .25, z], 2.8 - k * .65, 0, h * .5, 8);
-    }
-  for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283; g.cyl([.45, .62, .78], [Math.cos(a) * 112, -1, Math.sin(a) * 112 - 20], 26, 0, 18 + r() * 18, 8); }
+  // border forests around the three areas
+  const areas = [[0, MAP.camp, 72, LEAF[2]], [MAP.frostZ, MAP.frost, 40, ICE], [MAP.darkZ, MAP.dark, 48, [.12, .3, .26]]];
+  for (const [cz, rad, n, leaf] of areas) for (let i = 0; i < n; i++) {
+    const a = i / n * 6.283, x = Math.cos(a) * (rad + 2), z = cz + Math.sin(a) * (rad + 2), h = 4 + r() * 3;
+    if (areas.some(([oz, orad]) => oz !== cz && Math.hypot(x, z - oz) < orad + 1)) continue;
+    g.cyl(BARK, [x, 0, z], .6, .5, 2);
+    for (let k = 0; k < 4; k++) g.cyl(leaf, [x, 1.4 + k * h * .2, z], 2.9 - k * .55, 0, h * .42, 10);
+  }
+  for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283; g.cyl([.45, .62, .78], [Math.cos(a) * 158, -1, Math.sin(a) * 158 - 30], 30, 0, 22 + r() * 22, 8); }
   for (let i = 0; i < 28; i++) {
     const x = r() * 150 - 75, y = 15 + r() * 7, z = r() * 180 - 110;
     for (let k = 0; k < 4; k++) g.ball([1, 1, 1], [x + k * 1.1, y + (k % 2) * .4, z], 1.1 + (k % 2) * .4, .8, 1, 7);
@@ -59,6 +64,7 @@ function buildForest() {
   // Frost Forest gate, mirror frame and leaderboard posts
   for (const x of [-11.5, 11.5]) g.cyl(ICE, [x, 0, -48.7], .35, .3, 5, 8).ball(SNOW, [x, 5.1, -48.7], .5);
   g.box(ICE, [0, 4.8, -48.7], 23, .35, .35);
+  for (const x of [-12, 12]) g.cyl([.25, .16, .3], [x, 0, -96], .4, .3, 5, 8).ball([1, .15, .1], [x, 5.2, -96], .35);
   g.box(WOOD, [-11.6, 2.38, MIRROR_Z], 3.1, .14, .1).box(WOOD, [-11.6, .08, MIRROR_Z], 3.1, .14, .1);
   for (const x of [-13.1, -10.1]) g.box(WOOD, [x, 1.23, MIRROR_Z], .14, 2.4, .1);
   g.box([.3, .32, .38], [4.1, .77, 1], .14, .9, 1.4).box([.3, .32, .38], [4.1, 1.55, 1], .14, .65, 1.2);
@@ -89,12 +95,19 @@ function buildForest() {
   return g;
 }
 function buildTree(kind) {
-  const g = new Geo().cyl(BARK, [0, 0, 0], .34, .24, 4, 9);
-  const c = LEAF[kind];
-  if (kind === 2) for (let k = 0; k < 3; k++) g.cyl(c, [0, 2.6 + k * .9, 0], 1.7 - k * .4, 0, 1.6, 9);
+  const g = new Geo().cyl(BARK, [0, 0, 0], .36, .2, 4.1, 11);
+  for (let k = 0; k < 5; k++) g.cyl(BARK, [0, 0, 0], .13, .02, .65, 5, Q.axis(Math.cos(k * 1.26), 0, Math.sin(k * 1.26), 1.3)); // roots
+  for (const [y, a, tilt] of [[2.3, .4, .9], [2.8, 2.6, 1], [3.1, 4.4, .8]]) g.cyl(BARK, [0, y, 0], .11, .04, 1.1, 6, Q.axis(Math.cos(a), 0, Math.sin(a), tilt));
+  const c = LEAF[kind], shade = V.mul(c, .84), light = V.add(V.mul(c, .86), [.1, .14, .02]);
+  if (kind === 2) for (let k = 0; k < 5; k++) g.cyl(k % 2 ? c : shade, [0, 2.1 + k * .65, 0], 1.85 - k * .3, 0, 1.35, 13, yawQ(k));
   else {
-    g.ball(c, [0, 4.3, 0], 1.6, 1.25, 1.6).ball(c, [.95, 3.75, .3], .9).ball(c, [-.9, 3.85, -.4], .95).ball(c, [.1, 5.2, 0], 1);
-    if (kind === 1) for (let i = 0; i < 8; i++) g.ball([.9, .15, .15], [Math.cos(i * 2.4) * 1.45, 3.7 + (i % 4) * .35, Math.sin(i * 2.4) * 1.45], .12);
+    g.ball(c, [0, 4.3, 0], 1.25, 1.05, 1.25, 11);
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4, y = 3.6 + (i % 3) * .55, d = 1.15 - (i % 3) * .2;
+      g.ball([shade, c, light][i % 3], [Math.cos(a) * d, y, Math.sin(a) * d], .72, .6, .72, 8);
+    }
+    g.ball(light, [.15, 5.25, 0], .8, .65, .8, 9);
+    if (kind === 1) for (let i = 0; i < 12; i++) g.ball([.9, .15, .15], [Math.cos(i * 2.4) * 1.75, 3.6 + (i % 4) * .36, Math.sin(i * 2.4) * 1.75], .11, .11, .11, 7);
   }
   return R.mesh(g);
 }
@@ -118,6 +131,10 @@ const trees3 = [0, 1, 2].map(buildTree);
 const frostTree = new Geo().cyl([.45, .38, .4], [0, 0, 0], .34, .24, 4, 9);
 for (let k = 0; k < 3; k++) frostTree.cyl(ICE, [0, 2.5 + k * .95, 0], 1.8 - k * .45, 0, 1.6, 9).cyl(SNOW, [0, 3.35 + k * .95, 0], .96 - k * .24, 0, .76, 9);
 trees3.push(R.mesh(frostTree));
+const darkTree = new Geo().cyl([.22, .15, .2], [0, 0, 0], .42, .18, 4.6, 10);
+for (let k = 0; k < 6; k++) darkTree.cyl([.22, .15, .2], [0, 1.6 + k * .45, 0], .12, .01, 1.6, 6, Q.axis(Math.cos(k * 2.3), 0, Math.sin(k * 2.3), 1.1));
+for (let i = 0; i < 6; i++) darkTree.ball([.16, .34, .3], [Math.cos(i * 2.4) * 1.1, 3.9 + (i % 3) * .5, Math.sin(i * 2.4) * 1.1], .75, .45, .75, 8);
+trees3.push(R.mesh(darkTree));
 const frostLog = R.mesh(new Geo().cyl(ICE, [-.3, 0, 0], .11, .11, .6, 8, Q.axis(0, 0, 1, -Math.PI / 2))
   .cyl(SNOW, [-.305, 0, 0], .085, .085, .61, 8, Q.axis(0, 0, 1, -Math.PI / 2)));
 const arrowMesh = R.mesh(new Geo().box([.95, .2, .15], [0, 0, .025], .018, .012, .08)
@@ -150,7 +167,9 @@ const goldTreeMesh = R.mesh(goldTree);
 const goldLog = R.mesh(new Geo().cyl(GOLD, [-.3, 0, 0], .115, .115, .6, 8, Q.axis(0, 0, 1, -Math.PI / 2))
   .cyl(SHINE, [-.305, 0, 0], .088, .088, .61, 8, Q.axis(0, 0, 1, -Math.PI / 2)));
 const starMesh = R.mesh(new Geo().box([1.4, 1.35, .9], [0, 0, 0], .012, .1, .012).box([1.4, 1.35, .9], [0, 0, 0], .1, .012, .012).box([1.4, 1.35, .9], [0, 0, 0], .012, .012, .1));
-const logFor = v => v < 0 ? goldLog : v > 5 ? frostLog : logMesh;
+const darkLog = R.mesh(new Geo().cyl([.2, .14, .24], [-.3, 0, 0], .12, .12, .6, 10, Q.axis(0, 0, 1, -Math.PI / 2))
+  .cyl([.55, .3, .7], [-.305, 0, 0], .09, .09, .61, 10, Q.axis(0, 0, 1, -Math.PI / 2)));
+const logFor = v => v < 0 ? goldLog : v === 20 ? darkLog : v > 5 ? frostLog : logMesh;
 // twinkling stars around something golden
 function sparkle(items, p, radius, height, count, size) {
   const now = performance.now() / 1000;
@@ -187,7 +206,7 @@ const looks = FURS.map((fur, i) => {
   const shirt = SHIRTS[i === 3 ? 1 : 0];
   return {
     head: buildHead(fur), torso: buildTorso(fur, shirt),
-    hand: R.mesh(new Geo().ball(TAN, [0, 0, 0], .065, .05, .075).ball(fur, [0, .025, .01], .068, .04, .07)),
+    hand: R.mesh(new Geo().ball(TAN, [0, 0, 0], .062, .034, .062).ball(fur, [0, .016, .006], .064, .03, .064)),
     limb: R.mesh(new Geo().cyl(fur, [0, 0, 0], 1, .85, 1, 7)),
     lids: R.mesh([-1, 1].reduce((l, s) => l.ball(fur, [s * .065, .025, -.208], .04).box(DARK, [s * .065, .022, -.25], .062, .008, .006), new Geo())),
     joint: R.mesh(new Geo().ball(fur, [0, 0, 0], 1)),
@@ -199,20 +218,26 @@ const hatShopSign = R.label(2.6, 1), hatSigns = HATS.map(() => R.label(.7, .35))
 hatShopSign.set(['HAT SHOP', 'Touch a hat, pull trigger']);
 const bagSign = R.label(1.3, .65);
 const boardSign = R.label(2, 1.6, 410), gateSign = R.label(4, 2);
+const darkSign = R.label(4, 2);
+darkSign.set(['DARK FOREST', `Reach level ${MAP.darkLevel}`, 'Logs worth 20 coins', 'Something lives here...']);
 gateSign.set(['FROST FOREST', `Reach level ${MAP.level}`, 'Logs worth 15 coins']);
 helpSign.set(['LUMBER MONKEYS', 'Swing your axe to chop', 'Grip a log, drop it on your bag', 'Shred logs for coins and XP']);
-shredSign.set(['SHREDDER', 'Logs 5, frost 15, gold +10']);
+shredSign.set(['SHREDDER', 'Logs 5, frost 15, dark 20, gold +10']);
 const shopSign = R.label(2.6, 1), itemSigns = TOOLS.map(() => R.label(1, .5));
 shopSign.set(['TOOL SHOP', 'Touch a tool, pull trigger']);
 
 // ---------- state ----------
 let trees = new World(() => {}).trees, logs = new Map(), others = new Map(), world = null, ws = null, myId = 0;
+let beastTimer;
+let uid = '';
+try { uid = localStorage.getItem('uid') || ''; } catch {}
+if (!uid) { uid = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); try { localStorage.setItem('uid', uid); } catch {} }
 let isDev = false, devCode = '', coins = 0, bag = [], xp = 0, board = [];
 let bagLevel = 0;
 try { bagLevel = Math.max(0, Math.min(BAGS.length - 1, +localStorage.getItem('bagLevel') || 0)); } catch {}
 const bagMax = () => BAGS[bagLevel].size;
 try { coins = +localStorage.getItem('coins') || 0; xp = +localStorage.getItem('xp') || 0;
-  bag = [].concat(JSON.parse(localStorage.getItem('bag') || '[]')).map(v => v === 50 ? -15 : v).filter(v => [5, 15, -15, -25].includes(v)).slice(0, bagMax()); } catch {}
+  bag = [].concat(JSON.parse(localStorage.getItem('bag') || '[]')).map(v => v === 50 ? -15 : v).filter(v => [5, 15, 20, -15, -25, -30].includes(v)).slice(0, bagMax()); } catch {}
 let owned = [0], tool = 0;
 try {
   owned = [...new Set([0, ...JSON.parse(localStorage.getItem('owned') || '[]')])];
@@ -234,13 +259,13 @@ function setName(name) { myName = name.trim() || myName; nameEl.value = myName; 
 nameEl.onchange = () => setName(nameEl.value);
 // level 2 needs 40 XP, each level after that needs 40 more than the last
 const levelOf = xp => Math.floor((1 + Math.sqrt(1 + xp / 5)) / 2);
-const announce = () => { send({ t: 'me', name: myName, xp }); if (world) board = [{ name: myName, xp }]; };
+const announce = () => { send({ t: 'me', name: myName, xp, uid }); if (world) board = [{ name: myName, xp }]; };
 function addXp(n) {
   const before = levelOf(xp); xp += n; save(); announce();
   if (levelOf(xp) > before) [500, 700, 1000].forEach((f, i) => setTimeout(() => beep(f, .2, 'triangle'), i * 120));
 }
 const me = { pos: [0, 0, 0], yaw: 0, vel: [0, 0, 0], history: [] };
-const mkHand = () => ({ p: [0, 1, 0], q: I, anchor: null, normal: null, grip: false, held: null, prevTip: null, button: null, victim: null, prevRel: null, cool: 0, press: false, key: null, tapped: false });
+const mkHand = () => ({ p: [0, 1, 0], q: I, anchor: null, normal: null, grip: false, held: null, prevTip: null, button: null, victim: null, piece: null, curl: 0, row: -1, staff: false, prevRel: null, cool: 0, press: false, key: null, tapped: false });
 const hands = [mkHand(), mkHand()];
 let head = { p: [0, 1.6, 0], q: I }, effects = [], shredTimer = 0, lastSend = 0, lastHit = 0;
 
@@ -302,10 +327,15 @@ function onMsg(m) {
   else if (m.t === 'logGone') logs.delete(m.id);
   else if (m.t === 'got') { const h = hands.find(h => h.waiting === m.id); if (h) { h.waiting = null; h.held = true; if (!h.grip) release(h); } }
   else if (m.t === 'pose') { const o = others.get(m.id); others.set(m.id, { p: m.p, show: o ? o.show : m.p.slice() }); }
-  else if (m.t === 'dev') { isDev = m.ok; note = m.ok ? 'Developer ON! Look in the mirror' : m.set ? 'Wrong code' : 'DEV_CODE is not set on Render'; }
+  else if (m.t === 'dev') { isDev = m.ok; note = m.ok ? 'Developer ON! See your hat in the mirror' : m.set ? 'Wrong code' : 'DEV_CODE is not set on Render'; }
   else if (m.t === 'game') onGame(m);
   else if (m.t === 'pop') onPop(m);
   else if (m.t === 'board') board = m.rows;
+  else if (m.t === 'names') names = new Map(m.list.map(([id, name, mod]) => [id, { name, mod }]));
+  else if (m.t === 'staff') { if (m.mod !== isMod) note = m.mod ? 'You are now a moderator!' : 'Moderator removed'; isMod = m.mod; }
+  else if (m.t === 'held') heldBy = m.by ? { by: m.by, hand: m.hand } : null;
+  else if (m.t === 'beast') beast = m;
+  else if (m.t === 'caught') onCaught(m.id);
   else if (m.t === 'left') others.delete(m.id);
 }
 function send(m) {
@@ -321,12 +351,16 @@ function goSolo() {
   if (world) return;
   others.clear(); world = new World(onMsg); trees = world.snapshot().trees; logs = new Map();
   soloTimer = setInterval(() => world.tick(), 1000);
+  clearInterval(beastTimer);
+  beastTimer = setInterval(() => world && world.stepBeast(.1, [{ id: 0, x: head.p[0], z: head.p[2] }]), 100);
+  myId = 0;
   announce();
   note = 'Not connected, playing solo';
   statusEl.textContent = 'Solo mode (no server). Run server.js to play with friends.';
 }
 function connect() {
   if (ws) { ws.onclose = ws.onmessage = null; ws.close(); }
+  clearInterval(beastTimer); isMod = false; names = new Map(); heldBy = null;
   others.clear(); board = [];
   hands.forEach(h => { h.held = h.waiting = null; });
   if (!location.protocol.startsWith('http')) return goSolo();
@@ -388,6 +422,7 @@ function collide(p, rad) {
   }
   for (const [x0, x1, y0, y1, z0, z1] of [
     ...modeSolids(q),
+    ...(inVent(q[0]) ? ventBoxes : []),
     [-.76, .76, 0, 1.54, -5.56, -4.44],                                   // shredder
     [-13.4, -13, 0, 3, -.35, 7.35],                                       // shop back wall
     [-13.4, -9.9, 0, 3, -.35, 0], [-13.4, -9.9, 0, 3, 7, 7.35],           // shop side walls
@@ -410,6 +445,7 @@ function collide(p, rad) {
 // A hand that touches something sticks there, so moving your arm moves your body.
 function locomote(dt, local) {
   if (frozen()) { me.vel = [0, 0, 0]; me.history = []; return; } // monster's countdown
+  if (scareMove() || carried()) return;
   const start = me.pos.slice();
   me.vel[1] -= 9.8 * dt;
   if (!hands.some(h => h.anchor)) me.pos = V.add(me.pos, V.mul(me.vel, dt));
@@ -420,12 +456,13 @@ function locomote(dt, local) {
     const want = V.add(me.pos, Q.rot(yawQ(me.yaw), local[i].p));
     if (h.anchor) {
       const off = V.sub(want, h.anchor);
-      if (V.dot(off, h.normal) > .035 || V.len(off) > .9) h.anchor = null; // pulled away
+      if (V.dot(off, h.normal) > .012 || V.len(off) > .65) h.anchor = null; // pulled away
     }
     // how fast this hand is swinging, compared with your head
     const rel = Q.rot(yawQ(me.yaw), V.sub(local[i].p, head.local));
     const swingV = h.prevRel ? V.mul(V.sub(rel, h.prevRel), 1 / dt) : [0, 0, 0];
     h.prevRel = rel; h.cool -= dt;
+    if (h.anchor && V.dot(swingV, h.normal) > .6) h.anchor = null; // lift off the moment you start to pull up
     if (h.cool > 0) return;
     if (!h.anchor) {
       const hit = collide(want, .06), into = hit ? -V.dot(swingV, hit.n) : 0;
@@ -467,9 +504,13 @@ function keepInMap(p) {
     p[0] = Math.max(z.x - edge, Math.min(z.x + edge, p[0])); p[2] = Math.max(z.z - edge, Math.min(z.z + edge, p[2]));
     return;
   }
-  const open = levelOf(xp) >= MAP.level;
-  const areas = [[0, MAP.camp], [MAP.frostZ, MAP.frost]].slice(0, open ? 2 : 1)
-    .map(([cz, r]) => ({ cz, r, over: Math.hypot(p[0], p[2] - cz) - r }));
+  if (inVent(p[0])) {
+    p[0] = Math.max(VENT.x - 2.8, Math.min(VENT.x + 2.8, p[0])); p[2] = Math.max(-29.8, Math.min(29.8, p[2])); p[1] = Math.min(p[1], 2);
+    return;
+  }
+  const level = isStaff() ? 99 : levelOf(xp);
+  const areas = [[0, MAP.camp, 0], [MAP.frostZ, MAP.frost, MAP.level], [MAP.darkZ, MAP.dark, MAP.darkLevel]]
+    .filter(a => level >= a[2]).map(([cz, r]) => ({ cz, r, over: Math.hypot(p[0], p[2] - cz) - r }));
   if (areas.some(a => a.over <= 0)) return;
   const a = areas.sort((a, b) => a.over - b.over)[0], k = a.r / (a.r + a.over);
   p[0] *= k; p[2] = a.cz + (p[2] - a.cz) * k;
@@ -537,6 +578,8 @@ function pay(value = 5) {
 function gameplay(dt) {
   listen();
   modeUpdate(dt);
+  extrasUpdate(dt);
+  footsteps();
   shredTimer -= dt;
   if (bag.length > 0 && shredTimer <= 0 && Math.hypot(head.p[0] - SHREDDER.x, head.p[2] - SHREDDER.z) < 1.9) {
     const value = bag.pop(); shredTimer = .45; pay(value);
@@ -548,7 +591,7 @@ function gameplay(dt) {
   bagSign.set(['BAG UPGRADE', next ? `Holds ${next.size}: ${next.price} coins` : 'Biggest bag owned!', `Now: ${bagMax()} logs`]);
   drawComputer();
   wrist.set(modeWrist() || [`${isDev ? 'DEV  ' : ''}Lv ${levelOf(xp)}  ${coins} coins`, `Bag ${bag.length}/${bagMax()}`, `Camp ${Math.round(Math.hypot(head.p[0], head.p[2]))} m`]);
-  boardSign.set(['LEADERBOARD', ...board.map((r, i) => `${i + 1}. ${r.name}  -  Lv ${levelOf(r.xp)}`)]);
+  boardSign.set(['LEADERBOARD', ...board.map((r, i) => `${i + 1}. ${r.name}  -  Lv ${levelOf(r.xp)}${r.mod ? '  MOD' : ''}`)]);
   for (const e of effects) {
     e.life -= dt;
     if (e.to) { const k = 1 - Math.max(0, e.life) / e.max; e.p = V.add(V.add(e.from, V.mul(V.sub(e.to, e.from), k)), [0, Math.sin(k * Math.PI) * .8, 0]); }
@@ -557,7 +600,7 @@ function gameplay(dt) {
   effects = effects.filter(e => e.life > 0);
   if (performance.now() - lastSend > 66) {
     lastSend = performance.now();
-    send({ t: 'pose', p: [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q, hands[0].held || hands[1].held ? -1 : tool, color, hat, mouth, 0].map(v => +v.toFixed(3)) });
+    send({ t: 'pose', p: [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q, hands[0].held || hands[1].held ? -1 : tool, color, hat, mouth, wantStaff ? 1 : 0, hands[0].curl, hands[1].curl].map(v => +v.toFixed(3)) });
   }
 }
 
@@ -577,33 +620,32 @@ function lowerBody(items, hp, yq, look) {
 function monkey(items, p, held, isMe, phase = 0) {
   const hp = p.slice(0, 3), hq = p.slice(3, 7), yq = yawQ(facing(hq));
   const holding = held === true || held === -1, kind = isMe ? tool : held;
-  const monster = monsterFor(isMe ? myKey() : p.id), dev = isMe ? isDev : p[25] === 1;
+  const monster = monsterFor(isMe ? myKey() : p.id), staff = isMe ? myStaff() : p[25], big = monster >= 0 ? 1.45 : 1;
   const look = monster >= 0 ? monsterLooks[monster] : looks[isMe ? color : p[22]] || looks[0];
   // your own body sits a little back and down so it doesn't block your view
-  const body = isMe ? V.add(hp, Q.rot(yq, [0, -.24, .1])) : hp;
+  const body = isMe ? V.add(hp, Q.rot(yq, [0, -.24 * big, .1 * big])) : hp;
   if (!isMe) {
-    const headM = M.trs(hp, hq);
+    const headM = M.trs(hp, hq, [big, big, big]);
     const open = Math.max(0, Math.min(1, p[24] || 0));
-    if (monster >= 0) items.push([look.head, headM]);
-    else if (dev) {
-      const skin = devHeads[devFrame()];
-      items.push([skin.head, headM]); face(items, headM, skin, open, phase); devExtras(items, hp, hq);
-    } else {
-      items.push([look.head, headM], [hatMeshes[p[23]] || hatMeshes[0], headM]);
+    items.push([look.head, headM]);
+    if (monster < 0) {
       face(items, headM, look, open, phase);
+      if (staff) drawStaffHat(items, staff, headM, hp, p.mirror);
+      else items.push([hatMeshes[p[23]] || hatMeshes[0], headM]);
     }
     // the neck runs from the chest to the middle of the head, so it can't come apart
-    limb(items, look.limb, V.add(body, Q.rot(yq, [0, -.2, 0])), hp, .075);
+    limb(items, look.limb, V.add(body, Q.rot(yq, [0, -.2 * big, 0])), hp, .075 * big);
   }
-  items.push([look.torso, M.trs(body, yq)]);
-  lowerBody(items, body, yq, look);
+  items.push([look.torso, M.trs(body, yq, [big, big, big])]);
+  if (monster < 0) lowerBody(items, body, yq, look);
   [[7, -1], [14, 1]].forEach(([i, side]) => {
     const h = p.slice(i, i + 3), q = p.slice(i + 3, i + 7);
-    const shoulder = V.add(body, Q.rot(yq, [side * .2, -.12, .02]));
+    const shoulder = V.add(body, Q.rot(yq, [side * .2 * big, -.12 * big, .02 * big]));
     const elbow = V.add(V.mul(V.add(shoulder, h), .5), Q.rot(yq, [side * .12, -.08, .06]));
-    limb(items, look.limb, shoulder, elbow, .058); limb(items, look.limb, elbow, h, .046);
-    items.push([look.joint, M.trs(shoulder, I, [.065, .065, .065])], [look.joint, M.trs(elbow, I, [.052, .052, .052])]);
-    items.push([look.hand, M.trs(h, q)]);
+    limb(items, look.limb, shoulder, elbow, .058 * big); limb(items, look.limb, elbow, h, .046 * big);
+    items.push([look.joint, M.trs(shoulder, I, [.065 * big, .065 * big, .065 * big])], [look.joint, M.trs(elbow, I, [.052 * big, .052 * big, .052 * big])]);
+    items.push([look.hand, M.trs(h, q, [big, big, big])]);
+    fingers(items, look, h, q, isMe ? hands[side < 0 ? 0 : 1].curl : Math.max(0, Math.min(1, p[side < 0 ? 26 : 27] || 0)), big, monster >= 0);
     if (side === 1 && !holding && monster < 0 && !(isMe ? inMode() : zoneAt(hp[0]))) items.push([toolMeshes[kind] || toolMeshes[0], M.trs(h, q)]);
   });
   if (holding) items.push([isMe ? logFor(hands[1].value) : logMesh, M.trs(p.slice(14, 17))]);
@@ -639,7 +681,7 @@ function scene() {
   if (hands[0].held) items.push([logFor(hands[0].value), M.trs(hands[0].p)]);
   items.push([bagMesh, M.trs(bagPos(), I, [1 + bag.length * .04, 1 + bag.length * .03, 1 + bag.length * .04])]);
   TOOLS.forEach((_, i) => items.push([toolMeshes[i], M.trs(V.add(itemPos(i), [0, -.15, 0]), Q.axis(1, 0, 0, Math.PI / 2), [1.3, 1.3, 1.3])]));
-  if (!inMode()) items.push([arrowMesh, M.trs(V.add(hands[0].p, [0, .22, 0]), yawQ(Math.atan2(head.p[0], head.p[2])))]); // points to camp
+  if (!inMode() && !inVent(me.pos[0])) items.push([arrowMesh, M.trs(V.add(hands[0].p, [0, .22, 0]), yawQ(Math.atan2(head.p[0], head.p[2])))]); // points to camp
   const east = yawQ(Math.PI / 2);
   HATS.forEach((_, i) => {
     const [x, , z] = hatPos(i), at = [x, .9, z], turn = yawQ(Math.PI / 2);
@@ -655,6 +697,7 @@ function scene() {
     [pcScreen, M.trs([4.02, 1.55, PC.p[2]], yawQ(PC.yaw))],
     [boardSign, M.trs([-3.5, 1.7, -4.6])],
     [gateSign, M.trs([0, 3.5, -48.5])],
+    [darkSign, M.trs([0, 3.2, -96])],
     [shopSign, M.trs([-8.3, 3.35, 3.5], east)],
     ...itemSigns.map((s, i) => [s, M.trs([-8.36, .42, itemPos(i)[2]], east)]),
     [helpSign, M.trs([3, 1.8, -4.5])],
@@ -664,14 +707,18 @@ function scene() {
   let mirror = null;
   if (head.p[2] < MIRROR_Z && Math.hypot(head.p[0] + 11.6, head.p[2]) < 16) { // in the mirror you see your own head too
     const reflected = shared.slice();
-    const self = [...myPose, hands[1].held ? -1 : tool, color, hat, mouth, isDev ? 1 : 0];
+    const self = [...myPose, hands[1].held ? -1 : tool, color, hat, mouth, myStaff(), hands[0].curl, hands[1].curl];
     self.id = myKey();
+    self.mirror = true;
     monkey(reflected, self, hands[1].held ? -1 : tool, false);
     if (hands[0].held) reflected.push([logFor(hands[0].value), M.trs(hands[0].p)]);
     reflected.push([bagMesh, M.trs(bagPos())]);
     mirror = { pane, z: MIRROR_Z, items: reflected };
   }
   modeScene(items, labels);
+  extrasScene(items, labels);
+  const dusk = Math.abs(head.p[0]) < 70 ? Math.max(0, Math.min(1, (-head.p[2] - 88) / 14)) : 0;
+  R.sky = [.55, .82, .98].map((c, i) => c + ([.07, .06, .15][i] - c) * dusk);
   return [items, labels, mirror];
 }
 
@@ -691,7 +738,8 @@ function xrFrame(t, frame) {
   if (!viewer) return;
   const vp = viewer.transform.position, vo = viewer.transform.orientation;
   if (lift === null && vp.y > .3) lift = EYE - vp.y; // shrink you to monkey height
-  head.local = [vp.x, vp.y + (lift || 0), vp.z]; head.localQ = [vo.x, vo.y, vo.z, vo.w];
+  const rise = (lift || 0) + (bigMe() ? .35 : 0);
+  head.local = [vp.x, vp.y + rise, vp.z]; head.localQ = [vo.x, vo.y, vo.z, vo.w];
   const local = [null, null], pads = [null, null];
   for (const src of session.inputSources) {
     const i = src.handedness === 'left' ? 0 : src.handedness === 'right' ? 1 : -1;
@@ -716,6 +764,7 @@ function xrFrame(t, frame) {
     h.q = Q.mul(yawQ(me.yaw), local[i].q);
     const grip = !!pads[i]?.buttons[1]?.pressed;
     const press = grip || !!pads[i]?.buttons[0]?.pressed;
+    h.curl = Math.max(pads[i]?.buttons[0]?.value || 0, grip ? .6 : 0);
     if (press && !h.press && !h.held && shop(h.p, h.p[0] > 0 ? .42 : .5)) pads[i]?.hapticActuators?.[0]?.pulse(.5, 60);
     else if (grip && !h.grip) grab(h);
     h.press = press;
@@ -735,9 +784,9 @@ function xrFrame(t, frame) {
   step(dt, local);
   const layer = session.renderState.baseLayer;
   gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
-  gl.clearColor(.55, .82, .98, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+  gl.clearColor(...R.sky, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
   const [items, labels, mirror] = scene();
-  const rigInv = M.mul(M.trs([0, 0, 0], yawQ(-me.yaw)), M.trs(V.mul(V.add(me.pos, [0, lift || 0, 0]), -1)));
+  const rigInv = M.mul(M.trs([0, 0, 0], yawQ(-me.yaw)), M.trs(V.mul(V.add(me.pos, [0, rise, 0]), -1)));
   for (const view of viewer.views) {
     const r = layer.getViewport(view); gl.viewport(r.x, r.y, r.width, r.height);
     R.draw(M.mul(view.projectionMatrix, M.mul(view.transform.inverse.matrix, rigInv)), items, labels, mirror);
@@ -773,7 +822,7 @@ function flatFrame(t) {
   if (session) return;
   requestAnimationFrame(flatFrame);
   const dt = Math.min(.05, Math.max(.001, (t - lastT) / 1000)); lastT = t;
-  head.local = [0, 1.3, 0]; head.localQ = Q.axis(1, 0, 0, pitch);
+  head.local = [0, bigMe() ? 1.65 : 1.3, 0]; head.localQ = Q.axis(1, 0, 0, pitch);
   const move = Q.rot(yawQ(me.yaw), V.mul(V.norm([!!keys.KeyD - !!keys.KeyA, 0, !!keys.KeyS - !!keys.KeyW]), 4));
   me.vel = [move[0], me.vel[1] - 9.8 * dt, move[2]];
   if (keys.Space && me.pos[1] === 0) me.vel[1] = 4;
@@ -788,7 +837,7 @@ function flatFrame(t) {
   if (swing > 0 && swing < .17) chop(at([0, -.15, -1])) || chop(at([0, -.15, -1.4]));
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  gl.viewport(0, 0, w, h); gl.clearColor(.55, .82, .98, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+  gl.viewport(0, 0, w, h); gl.clearColor(...R.sky, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
   const inv = M.mul(M.trs([0, 0, 0], Q.axis(1, 0, 0, -pitch)), M.mul(M.trs([0, 0, 0], yawQ(-me.yaw)), M.trs(V.mul(head.p, -1))));
   R.draw(M.mul(M.perspective(1.25, w / h, .05, 200), inv), ...scene());
 }

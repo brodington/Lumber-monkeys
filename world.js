@@ -1,14 +1,14 @@
 // Shared game rules. Runs on the server (multiplayer) and in the browser (solo).
 (function (root) {
   const LOGS_PER_TREE = 3, RESPAWN = 20000, MAX_LOGS = 150, GOLD_CHANCE = 1 / 10, GOLD_BONUS = 10;
-  const MAP = { camp: 50, frostZ: -72, frost: 26, level: 5 };
+  const MAP = { camp: 50, frostZ: -72, frost: 26, level: 5, darkZ: -122, dark: 30, darkLevel: 10 };
   function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
   function makeTrees() {
     const r = rng(7), trees = [];
     const fill = (count, pick, kind, hp, logValue) => {
       for (let tries = 0, n = 0; n < count && tries < 9000; tries++) {
         const [x, z] = pick();
-        if (x > -15 && x < -6.5 && z > -5 && z < 9) continue; // shop and mirror
+        if (x > -18 && x < -6.5 && z > -5 && z < 9) continue; // shop and mirror
         if (x > 6.5 && x < 15 && z > -4 && z < 10) continue; // hat shop
         if (trees.some(t => Math.hypot(t.x - x, t.z - z) < 3.2)) continue;
         trees.push({ id: trees.length, x, z, kind: kind(), hp, max: hp, logValue, fellAt: 0 }); n++;
@@ -20,10 +20,11 @@
     };
     fill(90, disc(0, 8, 46), () => trees.length % 3, 12, 5);
     fill(24, disc(MAP.frostZ, 0, 22), () => 3, 20, 15);
+    fill(30, disc(MAP.darkZ, 0, 27), () => 4, 24, 20);
     return trees;
   }
   class World {
-    constructor(emit) { this.emit = emit; this.trees = makeTrees(); this.trees.forEach(t => t.gold = Math.random() < GOLD_CHANCE); this.logs = new Map(); this.nextLog = 1; }
+    constructor(emit) { this.emit = emit; this.trees = makeTrees(); this.trees.forEach(t => t.gold = Math.random() < GOLD_CHANCE); this.logs = new Map(); this.nextLog = 1; this.beast = { x: 0, z: MAP.darkZ - 10, target: 0, rest: 0 }; }
     snapshot() { return { trees: this.trees.map(t => ({ ...t })), logs: [...this.logs.values()] }; }
     addLog(x, z, yaw, v = 5) {
       if (this.logs.size >= MAX_LOGS) {
@@ -43,6 +44,23 @@
         const a = Math.random() * Math.PI * 2;
         this.addLog(t.x + Math.cos(a) * (0.8 + i * 0.2), t.z + Math.sin(a) * (0.8 + i * 0.2), Math.random() * Math.PI, t.gold ? -(t.logValue + GOLD_BONUS) : t.logValue);
       }
+    }
+    // the beast only lives in the Dark Forest and only chases players who come close
+    stepBeast(dt, players) {
+      const b = this.beast, now = Date.now();
+      if (now < b.rest) return;
+      const dist = p => Math.hypot(p.x - b.x, p.z - b.z);
+      const near = players.filter(p => p.z < -98 && Math.hypot(p.x, p.z - MAP.darkZ) < MAP.dark && dist(p) < (p.id === b.target ? 17 : 11))
+        .sort((a, c) => dist(a) - dist(c))[0];
+      b.target = near ? near.id : 0;
+      const goal = near || { x: 0, z: MAP.darkZ - 10 }, d = dist(goal);
+      const step = Math.min(d, (near ? 2.4 : 1.2) * dt);
+      if (d > .05) { b.x += (goal.x - b.x) / d * step; b.z += (goal.z - b.z) / d * step; }
+      const out = Math.hypot(b.x, b.z - MAP.darkZ), max = MAP.dark - 2;
+      if (out > max) { b.x *= max / out; b.z = MAP.darkZ + (b.z - MAP.darkZ) * max / out; }
+      b.z = Math.min(b.z, -99);
+      this.emit({ t: 'beast', x: +b.x.toFixed(2), z: +b.z.toFixed(2), c: near ? 1 : 0 });
+      if (near && dist(near) < 1.3) { b.rest = now + 5000; b.target = 0; this.emit({ t: 'caught', id: near.id }); }
     }
     take(id) { if (!this.logs.delete(id)) return false; this.emit({ t: 'logGone', id }); return true; }
     tick() {
@@ -97,10 +115,14 @@
       // alone: you're the monster only if you asked to be, otherwise a robot monster chases you
       if (all.length > 1 || wanting.length) pool[Math.floor(Math.random() * pool.length)].it = true;
     }
+    canHunt(by, target) {
+      const a = this.members.get(by), b = this.members.get(target);
+      return this.phase === 'play' && Date.now() >= this.freezeUntil && !!a && a.it && !!b && b.playing && !b.it;
+    }
     tag(by, target, part) {
       const a = this.members.get(by), b = this.members.get(target);
       if (this.phase !== 'play' || Date.now() < this.freezeUntil || !a || !a.it || !b || !b.playing || b.it) return;
-      b.it = true; this.emit({ t: 'pop', id: target, part: part === 'head' ? 'head' : 'body' }); this.check(); this.changed();
+      this.emit({ t: 'pop', id: target, part: part === 'head' ? 'head' : 'body' }); b.playing = false; this.check(); this.changed();
     }
     soloOver(id) { // the client ran the robot (or the practice monkeys) and the round is over
       if (this.phase === 'play' && this.members.size && [...this.members.values()].filter(m => m.playing).length === 1 && this.members.get(id)?.playing)

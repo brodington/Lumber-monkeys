@@ -3,10 +3,14 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const World = require('./world.js'), { MonsterGame } = World;
 const DEV_CODE = (process.env.DEV_CODE || '').trim().toUpperCase(); // secret, set on your host
 const PORT = process.env.PORT || 3000;
-const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js', '/mode.js': 'mode.js' };
+const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js', '/mode.js': 'mode.js', '/extras.js': 'extras.js' };
+const mods = new Set(); // moderators' private device ids, kept until the server restarts
 const rooms = new Map(), boards = new Map(); // leaderboards last until the server restarts
 function sendBoard(room) {
   const rows = [...room.board].map(([name, xp]) => ({ name, xp })).sort((a, b) => b.xp - a.xp).slice(0, 6);
+  const list = [...room.players.values()].filter(p => p.name).map(p => [p.id, p.name, mods.has(p.uid) ? 1 : 0]);
+  rows.forEach(r => r.mod = list.some(p => p[1] === r.name && p[2]));
+  room.players.forEach(p => send(p, { t: 'names', list }));
   room.players.forEach(p => send(p, { t: 'board', rows }));
 }
 
@@ -44,11 +48,13 @@ function onMessage(room, me, m) {
     if (name && (room.board.has(name) || room.board.size < 200)) {
       if (me.name && me.name !== name) room.board.delete(me.name); // renamed
       me.name = name;
+      if (typeof m.uid === 'string' && m.uid.length > 8 && m.uid.length < 40) me.uid = m.uid;
+      send(me, { t: 'staff', mod: mods.has(me.uid) });
       room.board.set(name, Math.max(room.board.get(name) || 0, Math.min(1e7, Math.floor(m.xp))));
       sendBoard(room);
     }
-  } else if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 26 && m.p.every(Number.isFinite)) {
-    m.p[25] = me.dev ? 1 : 0; // only the server decides who is the developer
+  } else if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 28 && m.p.every(Number.isFinite)) {
+    m.p[25] = !m.p[25] ? 0 : me.dev ? 2 : mods.has(me.uid) ? 1 : 0; // only the server decides who is staff
     me.pose = m.p;
     room.players.forEach(p => { if (p !== me) send(p, { t: 'pose', id: me.id, p: m.p }); });
   } else if (m.t === 'dev' && typeof m.code === 'string') {
@@ -56,6 +62,19 @@ function onMessage(room, me, m) {
     me.lastTry = Date.now();
     me.dev = !!DEV_CODE && m.code.trim().toUpperCase() === DEV_CODE;
     send(me, { t: 'dev', ok: me.dev, set: !!DEV_CODE });
+  } else if (m.t === 'mod' && typeof m.name === 'string') {
+    if (!me.dev) return;
+    room.players.forEach(p => {
+      if (p === me || p.name !== m.name || !p.uid) return;
+      if (!mods.delete(p.uid)) mods.add(p.uid);
+      send(p, { t: 'staff', mod: mods.has(p.uid) });
+    });
+    sendBoard(room);
+  } else if (m.t === 'hold' && Number.isInteger(m.id)) {
+    const other = room.players.get(m.id);
+    if (!other) return;
+    if (!m.on) { if (other.heldBy === me.id) { other.heldBy = 0; send(other, { t: 'held', by: 0 }); } }
+    else if (room.game.canHunt(me.id, m.id)) { other.heldBy = me.id; send(other, { t: 'held', by: me.id, hand: m.hand ? 1 : 0 }); }
   } else if (m.t === 'mode') { if (m.join) room.game.join(me.id); else room.game.leave(me.id);
   } else if (m.t === 'pick' && Number.isInteger(m.monster)) { room.game.pick(me.id, m.monster);
   } else if (m.t === 'vote' && Number.isInteger(m.map)) { room.game.vote(me.id, m.map);
@@ -71,7 +90,7 @@ function onMessage(room, me, m) {
     if (room.world.take(m.id) && ++me.held) send(me, { t: 'got', id: m.id });
   } else if (m.t === 'drop' && Number.isFinite(m.x) && Number.isFinite(m.z) && me.held > 0) {
     me.held--; const clamp = v => Math.max(-110, Math.min(110, v));
-    room.world.addLog(clamp(m.x), clamp(m.z), 0, [15, -15, -25].includes(m.v) ? m.v : 5);
+    room.world.addLog(clamp(m.x), clamp(m.z), 0, [15, 20, -15, -25, -30].includes(m.v) ? m.v : 5);
   }
 }
 
@@ -110,10 +129,12 @@ server.on('upgrade', (req, socket) => {
     room.players.delete(me.id);
     room.game.leave(me.id);
     room.players.forEach(p => send(p, { t: 'left', id: me.id }));
+    sendBoard(room);
     if (!room.players.size) rooms.delete(code);
   });
 });
 
 setInterval(() => rooms.forEach(r => r.world.tick()), 1000);
 setInterval(() => rooms.forEach(r => r.game.tick()), 500);
+setInterval(() => rooms.forEach(r => r.world.stepBeast(.1, [...r.players.values()].filter(p => p.pose).map(p => ({ id: p.id, x: p.pose[0], z: p.pose[2] })))), 100);
 server.listen(PORT, () => console.log('Lumber Monkeys running on http://localhost:' + PORT));

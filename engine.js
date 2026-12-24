@@ -36,7 +36,7 @@ const M = {
 
 // Guess a surface from its colour: 1 leaves and grass, 2 bark and fur, 3 cut wood, 4 stone, 5 unlit, 0 cloth
 function materialOf([r, g, b]) {
-  if (r === .55 && g === .82 && b === .98) return 5; // mirror sky
+  if ((r === .55 && g === .82 && b === .98) || (r === 1 && g === .15) || g === 1.001) return 5; // unlit: mirror sky, glowing eyes and arrows
   if (g > r * 1.2 && g > b * 1.2) return 1;
   if (r > g && g > b && r < .75 && g < r * .75) return 2;
   if (r > .85 && g > .55 && g < .82 && b < .55) return 3;
@@ -46,20 +46,22 @@ function materialOf([r, g, b]) {
 // Geometry: flat list of x,y,z, nx,ny,nz, r,g,b, material per vertex
 class Geo {
   constructor() { this.v = []; }
-  tri(a, b, c, col, p, q) {
+  tri(a, b, c, col, p, q, normals) {
     const pts = [a, b, c].map(v => V.add(Q.rot(q, v), p));
-    const n = V.norm(V.cross(V.sub(pts[1], pts[0]), V.sub(pts[2], pts[0])));
+    const flat = V.norm(V.cross(V.sub(pts[1], pts[0]), V.sub(pts[2], pts[0])));
     const mat = materialOf(col);
-    for (const v of pts) this.v.push(...v, ...n, ...col, mat);
+    pts.forEach((v, i) => this.v.push(...v, ...(normals ? V.norm(Q.rot(q, normals[i])) : flat), ...col, mat));
   }
-  // cylinder along +Y from y=0 to h; r1 = 0 makes a cone
+  // cylinder along +Y from y=0 to h; r1 = 0 makes a cone. Sides are shaded smoothly.
   cyl(col, p, r0, r1, h, n = 8, q = [0, 0, 0, 1]) {
+    const slope = (r0 - r1) / (h || 1);
     for (let i = 0; i < n; i++) {
       const a = i / n * Math.PI * 2, b = (i + 1) / n * Math.PI * 2;
       const at = (t, r, y) => [Math.cos(t) * r, y, Math.sin(t) * r];
-      this.tri(at(a, r0, 0), at(b, r1, h), at(b, r0, 0), col, p, q);
+      const na = [Math.cos(a), slope, Math.sin(a)], nb = [Math.cos(b), slope, Math.sin(b)];
+      this.tri(at(a, r0, 0), at(b, r1, h), at(b, r0, 0), col, p, q, [na, nb, nb]);
       if (r1 > 0) {
-        this.tri(at(a, r0, 0), at(a, r1, h), at(b, r1, h), col, p, q);
+        this.tri(at(a, r0, 0), at(a, r1, h), at(b, r1, h), col, p, q, [na, na, nb]);
         this.tri([0, h, 0], at(b, r1, h), at(a, r1, h), col, p, q);
       }
       this.tri([0, 0, 0], at(a, r0, 0), at(b, r0, 0), col, p, q);
@@ -71,10 +73,11 @@ class Geo {
       const a = i / n * Math.PI * 2, b = j / m * Math.PI - Math.PI / 2;
       return [Math.cos(a) * Math.cos(b) * sx, Math.sin(b) * sy, Math.sin(a) * Math.cos(b) * sz];
     };
+    const tri = (...v) => this.tri(...v, col, p, q, v.map(u => [u[0] / (sx * sx), u[1] / (sy * sy), u[2] / (sz * sz)]));
     for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
-      if (j < m - 1) this.tri(at(i, j), at(i + 1, j + 1), at(i + 1, j), col, p, q);
-      if (j > 0) this.tri(at(i, j), at(i, j + 1), at(i + 1, j + 1), col, p, q);
-      if (j === 0) this.tri(at(i, 0), at(i, 1), at(i + 1, 1), col, p, q);
+      if (j < m - 1) tri(at(i, j), at(i + 1, j + 1), at(i + 1, j));
+      if (j > 0) tri(at(i, j), at(i, j + 1), at(i + 1, j + 1));
+      if (j === 0) tri(at(i, 0), at(i, 1), at(i + 1, 1));
     }
     return this;
   }
@@ -101,8 +104,8 @@ class Renderer {
       gl.linkProgram(p); return p;
     };
     this.solid = prog(
-      `attribute vec3 p,n,c; attribute float t; uniform mat4 vp,m; varying vec3 col,q; varying float fog, wz, lit, mat;
-       void main(){ vec4 w=m*vec4(p,1.); wz=w.z; vec3 N=normalize(mat3(m)*n);
+      `attribute vec3 p,n,c; attribute float t; uniform mat4 vp,m; varying vec3 col,q; varying float fog, wz, wx, lit, mat;
+       void main(){ vec4 w=m*vec4(p,1.); wz=w.z; wx=w.x; vec3 N=normalize(mat3(m)*n);
        lit=.62+.45*max(dot(N,normalize(vec3(.4,.9,.3))),0.)+.08*N.y; col=c; mat=t;
        q=p*vec3(length(m[0].xyz),length(m[1].xyz),length(m[2].xyz)); gl_Position=vp*w; fog=clamp((gl_Position.w-18.)/45.,0.,.85); }`,
       `#ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -110,22 +113,28 @@ class Renderer {
        #else
        precision mediump float;
        #endif
-       varying vec3 col,q; varying float fog, wz, lit, mat; uniform float clipZ;
+       varying vec3 col,q; varying float fog, wz, wx, lit, mat; uniform float clipZ; uniform vec3 sky;
        float hash(vec3 p){ p=fract(p*.3183+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
        float noise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
          return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x), mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
                     mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x), mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y), f.z); }
        void main(){ if(wz>clipZ) discard;
          if(mat>4.5){ gl_FragColor=vec4(col,1.); return; }
-         float d;
-         if(mat<.5) d=(noise(q*55.)-.5)*.16;
-         else if(mat<1.5) d=(noise(q*17.)-.5)*.42+(noise(q*3.1)-.5)*.3+(noise(q*.6)-.5)*.2;
-         else if(mat<2.5) d=(noise(q*vec3(34.,5.,34.))-.5)*.55+(noise(q*9.)-.5)*.18;
-         else if(mat<3.5) d=sin(length(q.xz)*140.+noise(q*8.)*5.)*.08+(noise(q*30.)-.5)*.14;
-         else d=(noise(q*7.)-.5)*.3+(noise(q*31.)-.5)*.18;
+         float d; vec3 tint=vec3(1.);
+         // each octave is turned a different way, so the noise doesn't line up into squares
+         mat3 turn=mat3(.00,.80,.60, -.80,.36,-.48, -.60,-.48,.64);
+         vec3 r=turn*q, s=turn*r;
+         if(mat<.5) d=(noise(r*38.)-.5)*.09;
+         else if(mat<1.5){ d=(noise(r*11.)-.5)*.2+(noise(s*27.)-.5)*.16+(noise(r*2.3)-.5)*.18;
+           tint=mix(vec3(.93,1.,.9),vec3(1.13,1.04,.82),smoothstep(.35,.7,noise(s*.45))); }
+         else if(mat<2.5) d=(noise(q*vec3(19.,3.,19.))-.5)*.34+(noise(r*31.)-.5)*.14+(noise(s*5.)-.5)*.14;
+         else if(mat<3.5) d=sin(length(q.xz)*90.+noise(r*6.)*5.)*.05+(noise(s*22.)-.5)*.1;
+         else d=(noise(r*5.)-.5)*.2+(noise(s*19.)-.5)*.14;
          d*=1.-clamp((1./gl_FragCoord.w-8.)/22.,0.,.75); // calmer far away, so it doesn't shimmer
-         vec3 shade=col*lit*(1.+d);
-         gl_FragColor=vec4(mix(shade,vec3(.55,.82,.98),fog),1.); }`);
+         vec3 shade=col*tint*lit*(1.+d);
+         float dark=smoothstep(92.,106.,-wz)*step(abs(wx),70.); // the Dark Forest
+         shade*=mix(vec3(1.),vec3(.4,.38,.58),dark);
+         gl_FragColor=vec4(mix(shade,sky,fog),1.); }`);
     this.text = prog(
       `attribute vec2 p; uniform mat4 vp,m; varying vec2 uv;
        void main(){ uv=vec2(p.x+.5,.5-p.y); gl_Position=vp*m*vec4(p,0.,1.); }`,
@@ -133,6 +142,7 @@ class Renderer {
     this.quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-.5, -.5, .5, -.5, -.5, .5, .5, .5]), gl.STATIC_DRAW);
     gl.enable(gl.DEPTH_TEST);
+    this.sky = [.55, .82, .98];
   }
   mesh(geo) {
     const gl = this.gl, buf = gl.createBuffer();
@@ -185,6 +195,7 @@ class Renderer {
         gl.uniformMatrix4fv(um, false, m); gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
       }
     };
+    gl.uniform3fv(gl.getUniformLocation(p, 'sky'), this.sky);
     gl.uniform1f(uc, 1e6); paint(items);
     if (mirror) {
       const pane = [[mirror.pane, M.trs([0, 0, 0])]];
