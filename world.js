@@ -7,6 +7,7 @@
     for (let tries = 0; trees.length < 34 && tries < 4000; tries++) {
       const a = r() * Math.PI * 2, d = 8 + r() * 20;
       const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (x > -15 && x < -6.5 && z > -2 && z < 9) continue; // shop
       if (trees.some(t => Math.hypot(t.x - x, t.z - z) < 3)) continue;
       trees.push({ id: trees.length, x, z, kind: trees.length % 3, hp: TREE_HP, fellAt: 0 });
     }
@@ -23,10 +24,10 @@
       const log = { id: this.nextLog++, x, z, yaw };
       this.logs.set(log.id, log); this.emit({ t: 'log', log });
     }
-    hit(id) {
+    hit(id, dmg = 1) {
       const t = this.trees[id];
       if (!t || t.hp <= 0) return;
-      t.hp--; this.emit({ t: 'tree', id, hp: t.hp });
+      t.hp = Math.max(0, t.hp - Math.max(1, Math.min(3, dmg | 0))); this.emit({ t: 'tree', id, hp: t.hp });
       if (t.hp > 0) return;
       t.fellAt = Date.now();
       for (let i = 0; i < LOGS_PER_TREE; i++) {

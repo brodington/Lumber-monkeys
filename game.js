@@ -6,6 +6,15 @@ const LEAF = [[.25, .68, .25], [.4, .78, .22], [.13, .52, .3]];
 const SHIRTS = [[.85, .16, .14], [.16, .42, .85], [.95, .6, .1], [.55, .25, .7], [.1, .6, .55]];
 // Gorilla movement tuning: monkey eye height, arm stretch, jump strength, top speed
 const EYE = 1.05, ARMS = 1.35, JUMP = 1.35, TOP_SPEED = 8;
+// Bounce: slap a surface faster than SLAP (m/s) and you spring off it
+const SLAP = 1.8, BOUNCE = 1.7;
+const TOOLS = [
+  { name: 'Starter Axe', price: 0, dmg: 1, head: [.62, .66, .72] },
+  { name: 'Iron Axe', price: 30, dmg: 2, head: [.28, .34, .46] },
+  { name: 'Gold Axe', price: 90, dmg: 3, head: [1, .8, .1] },
+  { name: 'Chainsaw', price: 200, dmg: 2, saw: true },
+];
+const itemPos = i => [-8.75, 1, .9 + i * 1.75];
 const SHREDDER = { x: 0, z: -5 }, BAG_MAX = 10, COINS_PER_LOG = 5, EDGE = 30;
 
 // ---------- meshes ----------
@@ -33,15 +42,16 @@ function buildForest() {
     const x = r() * 60 - 30, y = 13 + r() * 5, z = r() * 60 - 30;
     for (let k = 0; k < 4; k++) g.ball([1, 1, 1], [x + k * 1.1, y + (k % 2) * .4, z], 1.1 + (k % 2) * .4, .8, 1);
   }
-  // log cabin
-  for (let k = 0; k < 7; k++) {
-    g.cyl(BARK, [-9.5, .2 + k * .36, 1.5], .2, .2, 4, 8, Q.axis(1, 0, 0, Math.PI / 2));
-    g.cyl(BARK, [-12.5, .2 + k * .36, 1.5], .2, .2, 4, 8, Q.axis(1, 0, 0, Math.PI / 2));
-    g.box([.62, .4, .22], [-11, .2 + k * .36, 3.5], 3, .36, 3.9);
+  // tool shop
+  g.box([.7, .5, .3], [-11, .006, 3.5], 4.6, .012, 7.4);
+  for (let k = 0; k < 9; k++) {
+    const y = .18 + k * .33;
+    g.cyl(BARK, [-13.2, y, -.3], .19, .19, 7.6, 8, Q.axis(1, 0, 0, Math.PI / 2));
+    for (const z of [-.15, 7.15]) g.cyl(BARK, [-13.3, y, z], .19, .19, 3.4, 8, Q.axis(0, 0, 1, -Math.PI / 2));
   }
-  g.box([.75, .22, .18], [-11.95, 3.15, 3.5], 2.4, .2, 4.6, Q.axis(0, 0, 1, .6));
-  g.box([.75, .22, .18], [-10.05, 3.15, 3.5], 2.4, .2, 4.6, Q.axis(0, 0, 1, -.6));
-  g.box(DARK, [-9.45, .8, 3.5], .1, 1.6, .9);
+  for (const z of [-.15, 3.5, 7.15]) g.cyl(BARK, [-8.7, 0, z], .12, .12, 3, 8);
+  g.box([.75, .22, .18], [-11, 3.15, 3.5], 5.2, .3, 8.2).box([.6, .16, .14], [-11, 3.45, 3.5], 3, .3, 8.2);
+  g.box([.62, .4, .22], [-8.75, .35, 3.5], .6, .7, 6.6).box(WOOD, [-8.75, .71, 3.5], .75, .04, 6.8);
   // shredder
   g.box([.9, .25, .2], [0, .55, -5], 1.5, 1.1, 1.1).box([.3, .32, .36], [0, 1.14, -5], 1.2, .08, .8);
   for (const [dx, dz, w, d] of [[-.7, 0, .12, 1.1], [.7, 0, .12, 1.1], [0, -.5, 1.5, .12], [0, .5, 1.5, .12]]) g.box([1, .8, .15], [dx, 1.32, -5 + dz], w, .44, d);
@@ -83,8 +93,16 @@ const stumpMesh = R.mesh(new Geo().cyl(BARK, [0, 0, 0], .36, .34, .35, 9).cyl(WO
 const logMesh = R.mesh(new Geo().cyl(BARK, [-.3, 0, 0], .11, .11, .6, 8, Q.axis(0, 0, 1, -Math.PI / 2))
   .cyl(WOOD, [-.305, 0, 0], .085, .085, .61, 8, Q.axis(0, 0, 1, -Math.PI / 2)));
 const notchMesh = R.mesh(new Geo().box(WOOD, [0, 0, 0], .2, .08, .2));
-const axeMesh = R.mesh(new Geo().cyl([.72, .48, .24], [0, 0, .12], .022, .022, .62, 7, Q.axis(1, 0, 0, -Math.PI / 2))
-  .box([.62, .66, .72], [0, -.05, -.45], .035, .14, .11).box([.92, .94, .98], [0, -.14, -.45], .02, .06, .16));
+const toolMeshes = TOOLS.map(t => {
+  if (t.saw) {
+    const g = new Geo().box([.95, .45, .05], [0, -.02, -.08], .14, .17, .24).box(DARK, [0, .1, -.05], .04, .04, .2)
+      .box([.75, .78, .82], [0, -.05, -.42], .025, .1, .46).cyl(DARK, [0, 0, .12], .025, .025, .12, 6, Q.axis(1, 0, 0, -Math.PI / 2));
+    for (let i = 0; i < 8; i++) for (const y of [-.108, .008]) g.box(DARK, [0, y, -.22 - i * .055], .03, .022, .025);
+    return R.mesh(g);
+  }
+  return R.mesh(new Geo().cyl([.72, .48, .24], [0, 0, .12], .022, .022, .62, 7, Q.axis(1, 0, 0, -Math.PI / 2))
+    .box(t.head, [0, -.05, -.45], .035, .14, .11).box(V.add(V.mul(t.head, .5), [.5, .5, .5]), [0, -.14, -.45], .02, .06, .16));
+});
 const handMesh = R.mesh(new Geo().ball(TAN, [0, 0, 0], .065, .05, .075).ball(BROWN, [0, .025, .01], .068, .04, .07));
 const limbMesh = R.mesh(new Geo().cyl(BROWN, [0, 0, 0], 1, .8, 1, 7));
 const bagMesh = R.mesh(new Geo().ball([.72, .58, .34], [0, 0, 0], .15, .17, .12).cyl([.45, .3, .15], [0, .13, 0], .07, .09, .07));
@@ -94,14 +112,21 @@ const looks = SHIRTS.map(c => ({ head: buildHead(c), torso: buildTorso(c) }));
 const helpSign = R.label(1.8, .95), shredSign = R.label(1.1, .55), wrist = R.label(.16, .08);
 helpSign.set(['LUMBER MONKEYS', 'Swing your axe to chop', 'Grip a log, drop it on your bag', 'Visit the shredder for coins']);
 shredSign.set(['SHREDDER', `${COINS_PER_LOG} coins per log`]);
+const shopSign = R.label(2.6, 1), itemSigns = TOOLS.map(() => R.label(1, .5));
+shopSign.set(['TOOL SHOP', 'Touch a tool, pull trigger']);
 
 // ---------- state ----------
 let trees = new World(() => {}).trees, logs = new Map(), others = new Map(), world = null, ws = null, myId = 0;
 let coins = 0, bag = 0;
 try { coins = +localStorage.getItem('coins') || 0; bag = Math.min(BAG_MAX, +localStorage.getItem('bag') || 0); } catch {}
-const save = () => { try { localStorage.setItem('coins', coins); localStorage.setItem('bag', bag); } catch {} };
+let owned = [0], tool = 0;
+try {
+  owned = [...new Set([0, ...JSON.parse(localStorage.getItem('owned') || '[]')])];
+  tool = +localStorage.getItem('tool') || 0; if (!owned.includes(tool)) tool = 0;
+} catch {}
+const save = () => { try { localStorage.setItem('owned', JSON.stringify(owned)); localStorage.setItem('tool', tool); localStorage.setItem('coins', coins); localStorage.setItem('bag', bag); } catch {} };
 const me = { pos: [0, 0, 0], yaw: 0, vel: [0, 0, 0], history: [] };
-const mkHand = () => ({ p: [0, 1, 0], q: I, anchor: null, normal: null, grip: false, held: null, prevTip: null, prevLocal: null });
+const mkHand = () => ({ p: [0, 1, 0], q: I, anchor: null, normal: null, grip: false, held: null, prevTip: null, prevRel: null, cool: 0, press: false });
 const hands = [mkHand(), mkHand()];
 let head = { p: [0, 1.6, 0], q: I }, effects = [], shredTimer = 0, lastSend = 0, lastHit = 0;
 
@@ -118,7 +143,7 @@ function onMsg(m) {
 function send(m) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(m));
   else if (world) {
-    if (m.t === 'hit') world.hit(m.id);
+    if (m.t === 'hit') world.hit(m.id, m.d);
     if (m.t === 'take' && world.take(m.id)) onMsg({ t: 'got', id: m.id });
     if (m.t === 'drop') world.addLog(m.x, m.z, 0);
   }
@@ -158,11 +183,17 @@ function collide(p, rad) {
     if (top < side) { q[1] += top; n = [0, 1, 0]; }
     else { n = [dx / (d || 1), 0, dz / (d || 1)]; q[0] += n[0] * side; q[2] += n[2] * side; }
   }
-  for (const [x0, x1, y1, z0, z1] of [[-.76, .76, 1.54, -5.56, -4.44], [-12.7, -9.4, 2.6, 1.5, 5.5]]) {
-    const pen = [q[0] - (x0 - rad), x1 + rad - q[0], y1 + rad - q[1], q[2] - (z0 - rad), z1 + rad - q[2]];
+  for (const [x0, x1, y0, y1, z0, z1] of [
+    [-.76, .76, 0, 1.54, -5.56, -4.44],                                   // shredder
+    [-13.4, -13, 0, 3, -.35, 7.35],                                       // shop back wall
+    [-13.4, -9.9, 0, 3, -.35, 0], [-13.4, -9.9, 0, 3, 7, 7.35],           // shop side walls
+    [-9.1, -8.4, 0, .73, .15, 6.85],                                      // counter
+    [-13.6, -8.4, 3, 3.6, -.6, 7.6],                                      // roof
+  ]) {
+    const pen = [q[0] - (x0 - rad), x1 + rad - q[0], y1 + rad - q[1], q[2] - (z0 - rad), z1 + rad - q[2], q[1] - (y0 - rad)];
     if (pen.some(v => v <= 0)) continue;
     const i = pen.indexOf(Math.min(...pen));
-    n = [[-1, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]][i];
+    n = [[-1, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [0, -1, 0]][i];
     q = V.add(q, V.mul(n, pen[i]));
   }
   if (q[1] < rad) { q[1] = rad; n = [0, 1, 0]; }
@@ -176,6 +207,7 @@ function locomote(dt, local) {
   me.vel[1] -= 9.8 * dt;
   if (!hands.some(h => h.anchor)) me.pos = V.add(me.pos, V.mul(me.vel, dt));
   const moves = [];
+  let bounced = false;
   hands.forEach((h, i) => {
     if (!local[i]) { h.anchor = null; return; }
     const want = V.add(me.pos, Q.rot(yawQ(me.yaw), local[i].p));
@@ -183,10 +215,26 @@ function locomote(dt, local) {
       const off = V.sub(want, h.anchor);
       if (V.dot(off, h.normal) > .035 || V.len(off) > .9) h.anchor = null; // pulled away
     }
+    // how fast this hand is swinging, compared with your head
+    const rel = Q.rot(yawQ(me.yaw), V.sub(local[i].p, head.local));
+    const swingV = h.prevRel ? V.mul(V.sub(rel, h.prevRel), 1 / dt) : [0, 0, 0];
+    h.prevRel = rel; h.cool -= dt;
+    if (h.cool > 0) return;
+    if (!h.anchor) {
+      const hit = collide(want, .06), into = hit ? -V.dot(swingV, hit.n) : 0;
+      if (into > SLAP) { // spring away, keeping the direction you were pushing
+        const slide = V.add(swingV, V.mul(hit.n, into));
+        let v = V.add(V.mul(hit.n, Math.min(6, into * BOUNCE)), V.mul(slide, -JUMP));
+        if (V.len(v) > TOP_SPEED) v = V.mul(V.norm(v), TOP_SPEED);
+        me.vel = v; me.history = []; h.cool = .25; bounced = true; beep(160, .1, 'sine', .2);
+        return;
+      }
+    }
     if (!h.anchor) { const c = collide(want, .06); if (c) { h.anchor = c.p; h.normal = c.n; if (V.len(me.vel) > 1.5) beep(120, .06, 'sine'); } }
     if (h.anchor) moves.push(V.sub(h.anchor, want));
   });
-  if (moves.length) {
+  if (bounced) { hands.forEach(h => h.anchor = null); me.pos = V.add(me.pos, V.mul(me.vel, dt)); }
+  else if (moves.length) {
     me.pos = V.add(me.pos, V.mul(moves.reduce(V.add), 1 / moves.length));
     me.history.push(V.mul(V.sub(me.pos, start), 1 / dt)); if (me.history.length > 8) me.history.shift();
     let v = V.mul(me.history.reduce(V.add), JUMP / me.history.length);
@@ -200,7 +248,7 @@ function locomote(dt, local) {
     me.pos = V.add(me.pos, V.sub(c.p, h));
     const into = V.dot(me.vel, c.n); if (into < 0) me.vel = V.sub(me.vel, V.mul(c.n, into));
   }
-  if (me.pos[1] <= 0) { me.pos[1] = 0; if (me.vel[1] < 0) me.vel = [me.vel[0] * .8, 0, me.vel[2] * .8]; }
+  if (me.pos[1] <= 0) { me.pos[1] = 0; if (me.vel[1] < 0) me.vel = [me.vel[0] * .8, me.vel[1] < -3 ? -me.vel[1] * .35 : 0, me.vel[2] * .8]; }
   const d = Math.hypot(me.pos[0], me.pos[2]);
   if (d > EDGE) { me.pos[0] *= EDGE / d; me.pos[2] *= EDGE / d; }
 }
@@ -214,8 +262,17 @@ function chop(tip) {
   lastHit = performance.now(); beep(190, .12);
   t.shake = performance.now(); t.notch = tip.slice();
   for (let i = 0; i < 10; i++) effects.push({ mesh: chipMesh, p: tip.slice(), v: [Math.random() * 3 - 1.5, Math.random() * 3, Math.random() * 3 - 1.5], life: .8 });
-  send({ t: 'hit', id: t.id });
+  send({ t: 'hit', id: t.id, d: TOOLS[tool].dmg });
   return true;
+}
+function shop(point, reach) {
+  const i = TOOLS.findIndex((_, i) => V.len(V.sub(point, itemPos(i))) < reach);
+  if (i < 0) return false;
+  if (!owned.includes(i)) {
+    if (coins < TOOLS[i].price) { beep(90, .2); return true; }
+    coins -= TOOLS[i].price; owned.push(i); beep(1500, .25, 'triangle');
+  } else beep(600, .1, 'triangle');
+  tool = i; save(); return true;
 }
 function grab(h) {
   let best = null, bd = .55;
@@ -239,6 +296,7 @@ function gameplay(dt) {
     bag--; shredTimer = .45; pay();
     effects.push({ mesh: logMesh, p: bagPos(), to: [0, 1.3, -5], from: bagPos(), life: .4, max: .4 });
   }
+  TOOLS.forEach((t, i) => itemSigns[i].set([t.name, tool === i ? 'EQUIPPED' : owned.includes(i) ? 'OWNED' : `${t.price} coins`]));
   wrist.set([`${coins} coins`, `Bag ${bag}/${BAG_MAX}`]);
   for (const e of effects) {
     e.life -= dt;
@@ -248,7 +306,7 @@ function gameplay(dt) {
   effects = effects.filter(e => e.life > 0);
   if (performance.now() - lastSend > 66) {
     lastSend = performance.now();
-    send({ t: 'pose', p: [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q, hands[0].held || hands[1].held ? 1 : 0].map(v => +v.toFixed(3)) });
+    send({ t: 'pose', p: [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q, hands[0].held || hands[1].held ? -1 : tool].map(v => +v.toFixed(3)) });
   }
 }
 
@@ -258,7 +316,8 @@ function limb(items, a, b, r) {
   const q = s < 1e-4 ? (n[1] > 0 ? I : Q.axis(1, 0, 0, Math.PI)) : Q.axis(...V.norm(axis), Math.atan2(s, n[1]));
   items.push([limbMesh, M.trs(a, q, [r, l, r])]);
 }
-function monkey(items, p, look, holding, isMe) {
+function monkey(items, p, look, held, isMe) {
+  const holding = held === true || held === -1, kind = isMe ? tool : held;
   const hp = p.slice(0, 3), hq = p.slice(3, 7), f = Q.rot(hq, [0, 0, -1]), yq = yawQ(Math.atan2(-f[0], -f[2]));
   if (!isMe) { items.push([look.head, M.trs(hp, hq)]); items.push([look.torso, M.trs(hp, yq)]); }
   [[7, -1], [14, 1]].forEach(([i, side]) => {
@@ -267,7 +326,7 @@ function monkey(items, p, look, holding, isMe) {
     const elbow = V.add(V.mul(V.add(shoulder, h), .5), Q.rot(yq, [side * .12, -.08, .06]));
     limb(items, shoulder, elbow, .055); limb(items, elbow, h, .045);
     items.push([handMesh, M.trs(h, q)]);
-    if (side === 1 && !holding) items.push([axeMesh, M.trs(h, q)]);
+    if (side === 1 && !holding) items.push([toolMeshes[kind] || toolMeshes[0], M.trs(h, q)]);
   });
   if (holding) items.push([logMesh, M.trs(p.slice(14, 17))]);
 }
@@ -289,15 +348,19 @@ function scene() {
   for (const e of effects) items.push([e.mesh, M.trs(e.p, Q.axis(0, 1, 0, e.life * 9))]);
   for (const [id, o] of others) {
     o.show = o.show.map((v, i) => v + (o.p[i] - v) * .35); // smooth movement
-    monkey(items, o.show, looks[id % looks.length], o.p[21] === 1);
+    monkey(items, o.show, looks[id % looks.length], o.p[21]);
   }
   const mine = [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q];
   const look = looks[myId % looks.length];
-  monkey(items, mine, look, hands[1].held, true);
+  monkey(items, mine, look, !!hands[1].held, true);
   if (hands[0].held) items.push([logMesh, M.trs(hands[0].p)]);
   items.push([look.torso, M.trs(V.add(head.p, Q.rot(yawQ(head.yaw), [0, -.24, .1])), yawQ(head.yaw))]); // your own body, kept out of view
   items.push([bagMesh, M.trs(bagPos(), I, [1 + bag * .04, 1 + bag * .03, 1 + bag * .04])]);
+  TOOLS.forEach((_, i) => items.push([toolMeshes[i], M.trs(V.add(itemPos(i), [0, -.15, 0]), Q.axis(1, 0, 0, Math.PI / 2), [1.3, 1.3, 1.3])]));
+  const east = yawQ(Math.PI / 2);
   const labels = [
+    [shopSign, M.trs([-8.3, 3.35, 3.5], east)],
+    ...itemSigns.map((s, i) => [s, M.trs([-8.36, .42, itemPos(i)[2]], east)]),
     [helpSign, M.trs([3, 1.8, -4.5])],
     [shredSign, M.trs([0, 2.1, -5.3])],
     [wrist, M.trs(V.add(hands[0].p, [0, .11, 0]), head.q)],
@@ -345,14 +408,17 @@ function xrFrame(t, frame) {
     h.p = h.anchor || V.add(me.pos, Q.rot(yawQ(me.yaw), local[i].p));
     h.q = Q.mul(yawQ(me.yaw), local[i].q);
     const grip = !!pads[i]?.buttons[1]?.pressed;
-    if (grip && !h.grip) grab(h);
+    const press = grip || !!pads[i]?.buttons[0]?.pressed;
+    if (press && !h.press && !h.held && shop(h.p, .5)) pads[i]?.hapticActuators?.[0]?.pulse(.5, 60);
+    else if (grip && !h.grip) grab(h);
+    h.press = press;
     if (!grip && h.grip) release(h);
     h.grip = grip;
     if (i === 1 && !h.held) {
       // swing speed is measured relative to your body, so jumping past a tree doesn't chop it
       const rel = V.add(local[i].p, Q.rot(local[i].q, [0, -.1, -.45]));
       const tip = V.add(h.p, Q.rot(h.q, [0, -.1, -.45]));
-      if (h.prevTip && V.len(V.sub(rel, h.prevTip)) / dt > 1.6 && chop(tip))
+      if (h.prevTip && (TOOLS[tool].saw || V.len(V.sub(rel, h.prevTip)) / dt > 1.6) && chop(tip))
         pads[i].hapticActuators?.[0]?.pulse(.8, 80);
       h.prevTip = rel;
     }
@@ -383,7 +449,7 @@ vrBtn.onclick = async () => {
 const keys = {}; let pitch = -.1, swing = 0, dragged = 0;
 addEventListener('keydown', e => {
   keys[e.code] = true;
-  if (e.code === 'KeyE' && !e.repeat) { const h = hands[0]; if (h.held) release(h); else grab(h); }
+  if (e.code === 'KeyE' && !e.repeat) { const h = hands[0]; if (h.held) release(h); else if (!shop([head.p[0], 1, head.p[2]], 1.6)) grab(h); }
 });
 addEventListener('keyup', e => keys[e.code] = false);
 canvas.onpointerdown = () => { dragged = 0; audio = audio || new AudioContext(); };

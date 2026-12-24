@@ -36,7 +36,7 @@ function onMessage(room, me, m) {
     room.players.forEach(p => { if (p !== me) send(p, { t: 'pose', id: me.id, p: m.p }); });
   } else if (m.t === 'hit' && Number.isInteger(m.id)) {
     if (Date.now() - me.lastHit < 250) return;
-    me.lastHit = Date.now(); room.world.hit(m.id);
+    me.lastHit = Date.now(); room.world.hit(m.id, m.d);
   } else if (m.t === 'take' && Number.isInteger(m.id)) {
     if (room.world.take(m.id) && ++me.held) send(me, { t: 'got', id: m.id });
   } else if (m.t === 'drop' && Number.isFinite(m.x) && Number.isFinite(m.z) && me.held > 0) {
