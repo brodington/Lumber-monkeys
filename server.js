@@ -45,7 +45,7 @@ function onMessage(room, me, m) {
       room.board.set(name, Math.max(room.board.get(name) || 0, Math.min(1e7, Math.floor(m.xp))));
       sendBoard(room);
     }
-  } else if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 24 && m.p.every(Number.isFinite)) {
+  } else if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 25 && m.p.every(Number.isFinite)) {
     room.players.forEach(p => { if (p !== me) send(p, { t: 'pose', id: me.id, p: m.p }); });
   } else if (m.t === 'hit' && Number.isInteger(m.id)) {
     if (Date.now() - me.lastHit < 250) return;
@@ -54,7 +54,7 @@ function onMessage(room, me, m) {
     if (room.world.take(m.id) && ++me.held) send(me, { t: 'got', id: m.id });
   } else if (m.t === 'drop' && Number.isFinite(m.x) && Number.isFinite(m.z) && me.held > 0) {
     me.held--; const clamp = v => Math.max(-110, Math.min(110, v));
-    room.world.addLog(clamp(m.x), clamp(m.z), 0, m.v === 50 || m.v === 15 ? m.v : 5);
+    room.world.addLog(clamp(m.x), clamp(m.z), 0, [15, -15, -25].includes(m.v) ? m.v : 5);
   }
 }
 

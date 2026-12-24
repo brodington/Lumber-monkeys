@@ -97,9 +97,8 @@ function buildTree(kind) {
 }
 function buildHead(BROWN) {
   const g = new Geo().ball(BROWN, [0, 0, 0], .2, .19, .19).ball(TAN, [0, -.02, -.12], .15, .14, .1);
-  g.ball(TAN, [0, -.07, -.2], .09, .065, .06).box(DARK, [0, -.095, -.262], .08, .012, .012);
+  g.ball(TAN, [0, -.07, -.2], .09, .065, .06);
   for (const s of [-1, 1]) {
-    g.ball([1, 1, 1], [s * .065, .025, -.205], .038).ball(DARK, [s * .062, .022, -.24], .018);
     g.ball(BROWN, [s * .21, .01, 0], .07, .08, .04).ball(TAN, [s * .215, .01, -.025], .045, .055, .025);
   }
   return R.mesh(g);
@@ -148,7 +147,7 @@ const goldTreeMesh = R.mesh(goldTree);
 const goldLog = R.mesh(new Geo().cyl(GOLD, [-.3, 0, 0], .115, .115, .6, 8, Q.axis(0, 0, 1, -Math.PI / 2))
   .cyl(SHINE, [-.305, 0, 0], .088, .088, .61, 8, Q.axis(0, 0, 1, -Math.PI / 2)));
 const starMesh = R.mesh(new Geo().box([1.4, 1.35, .9], [0, 0, 0], .012, .1, .012).box([1.4, 1.35, .9], [0, 0, 0], .1, .012, .012).box([1.4, 1.35, .9], [0, 0, 0], .012, .012, .1));
-const logFor = v => v >= 50 ? goldLog : v > 5 ? frostLog : logMesh;
+const logFor = v => v < 0 ? goldLog : v > 5 ? frostLog : logMesh;
 // twinkling stars around something golden
 function sparkle(items, p, radius, height, count, size) {
   const now = performance.now() / 1000;
@@ -156,6 +155,17 @@ function sparkle(items, p, radius, height, count, size) {
     const a = k * 2.4 + now * .6, s = Math.max(0, Math.sin(now * 4 + k * 1.7)) * size;
     if (s > .05) items.push([starMesh, M.trs([p[0] + Math.cos(a) * radius, p[1] + (k * .37 % 1) * height, p[2] + Math.sin(a) * radius], Q.axis(0, 1, 0, now * 2 + k), [s, s, s])]);
   }
+}
+const eyesMesh = R.mesh([-1, 1].reduce((g, s) => g.ball([1, 1, 1], [s * .065, .025, -.205], .038).ball(DARK, [s * .062, .022, -.24], .018), new Geo()));
+const mouthMesh = R.mesh(new Geo().box(DARK, [0, 0, 0], 1, 1, 1));
+const jawMesh = R.mesh(new Geo().ball(TAN, [0, 0, 0], .065, .026, .045));
+// blinking eyes, and a mouth that opens from 0 to 1
+function face(items, m, look, open, phase) {
+  const blink = (performance.now() + phase) % 3600 < 140;
+  items.push([blink ? look.lids : eyesMesh, m]);
+  const part = (mesh, p, s) => items.push([mesh, M.mul(m, M.trs(p, I, s))]);
+  part(mouthMesh, [0, -.095 - open * .022, -.257], [.08 - open * .015, .012 + open * .046, .012]);
+  part(jawMesh, [0, -.115 - open * .048, -.21]);
 }
 const toolMeshes = TOOLS.map(t => {
   if (t.saw) {
@@ -176,6 +186,7 @@ const looks = FURS.map((fur, i) => {
     head: buildHead(fur), torso: buildTorso(fur, shirt),
     hand: R.mesh(new Geo().ball(TAN, [0, 0, 0], .065, .05, .075).ball(fur, [0, .025, .01], .068, .04, .07)),
     limb: R.mesh(new Geo().cyl(fur, [0, 0, 0], 1, .85, 1, 7)),
+    lids: R.mesh([-1, 1].reduce((l, s) => l.ball(fur, [s * .065, .025, -.208], .04).box(DARK, [s * .065, .022, -.25], .062, .008, .006), new Geo())),
     joint: R.mesh(new Geo().ball(fur, [0, 0, 0], 1)),
   };
 });
@@ -186,7 +197,7 @@ hatShopSign.set(['HAT SHOP', 'Touch a hat, pull trigger']);
 const boardSign = R.label(2, 1.6, 410), gateSign = R.label(4, 2);
 gateSign.set(['FROST FOREST', `Reach level ${MAP.level}`, 'Logs worth 15 coins']);
 helpSign.set(['LUMBER MONKEYS', 'Swing your axe to chop', 'Grip a log, drop it on your bag', 'Shred logs for coins and XP']);
-shredSign.set(['SHREDDER', 'Logs: 5, frost 15, gold 50']);
+shredSign.set(['SHREDDER', 'Logs 5, frost 15, gold +10']);
 const shopSign = R.label(2.6, 1), itemSigns = TOOLS.map(() => R.label(1, .5));
 shopSign.set(['TOOL SHOP', 'Touch a tool, pull trigger']);
 
@@ -194,7 +205,7 @@ shopSign.set(['TOOL SHOP', 'Touch a tool, pull trigger']);
 let trees = new World(() => {}).trees, logs = new Map(), others = new Map(), world = null, ws = null, myId = 0;
 let coins = 0, bag = [], xp = 0, board = [];
 try { coins = +localStorage.getItem('coins') || 0; xp = +localStorage.getItem('xp') || 0;
-  bag = [].concat(JSON.parse(localStorage.getItem('bag') || '[]')).filter(v => v === 5 || v === 15 || v === 50).slice(0, BAG_MAX); } catch {}
+  bag = [].concat(JSON.parse(localStorage.getItem('bag') || '[]')).map(v => v === 50 ? -15 : v).filter(v => [5, 15, -15, -25].includes(v)).slice(0, BAG_MAX); } catch {}
 let owned = [0], tool = 0;
 try {
   owned = [...new Set([0, ...JSON.parse(localStorage.getItem('owned') || '[]')])];
@@ -324,6 +335,29 @@ function beep(freq, dur, type = 'square', vol = .12) {
   o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq / 2, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
   o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur);
+}
+
+// ---------- microphone: only used to move your mouth, the sound is never sent ----------
+const micBtn = document.getElementById('mic');
+let analyser = null, mouth = 0;
+const samples = new Uint8Array(512);
+async function startMic() {
+  try {
+    audio = audio || new AudioContext();
+    await audio.resume();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    analyser = audio.createAnalyser(); analyser.fftSize = samples.length;
+    audio.createMediaStreamSource(stream).connect(analyser); // not connected to the speakers
+    micBtn.textContent = 'Mic is on'; micBtn.disabled = true;
+  } catch { micBtn.textContent = 'Mic blocked, tap to retry'; }
+}
+micBtn.onclick = startMic;
+function listen() {
+  if (!analyser) return;
+  analyser.getByteTimeDomainData(samples);
+  const loud = Math.sqrt(samples.reduce((sum, v) => sum + ((v - 128) / 128) ** 2, 0) / samples.length);
+  const target = Math.max(0, Math.min(1, (loud - .02) * 10));
+  mouth += (target - mouth) * (target > mouth ? .6 : .25);
 }
 
 // ---------- collision ----------
@@ -470,10 +504,11 @@ function release(h) {
   else send({ t: 'drop', x: h.p[0], z: h.p[2], v: h.value });
 }
 function pay(value = 5) {
-  coins += value; addXp(value); beep(90, .35, 'sawtooth'); setTimeout(() => beep(1300, .2, 'triangle'), 250);
+  coins += Math.abs(value); addXp(Math.abs(value)); beep(90, .35, 'sawtooth'); setTimeout(() => beep(1300, .2, 'triangle'), 250);
   for (let i = 0; i < 5; i++) effects.push({ mesh: coinMesh, p: [0, 1.4, -4.7], v: [Math.random() * 2 - 1, 2.5 + Math.random(), 1 + Math.random()], life: 1.2 });
 }
 function gameplay(dt) {
+  listen();
   shredTimer -= dt;
   if (bag.length > 0 && shredTimer <= 0 && Math.hypot(head.p[0] - SHREDDER.x, head.p[2] - SHREDDER.z) < 1.9) {
     const value = bag.pop(); shredTimer = .45; pay(value);
@@ -492,7 +527,7 @@ function gameplay(dt) {
   effects = effects.filter(e => e.life > 0);
   if (performance.now() - lastSend > 66) {
     lastSend = performance.now();
-    send({ t: 'pose', p: [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q, hands[0].held || hands[1].held ? -1 : tool, color, hat].map(v => +v.toFixed(3)) });
+    send({ t: 'pose', p: [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q, hands[0].held || hands[1].held ? -1 : tool, color, hat, mouth].map(v => +v.toFixed(3)) });
   }
 }
 
@@ -509,14 +544,16 @@ function lowerBody(items, hp, yq, look) {
   const tail = [[0, -.38, .12], [0, -.54, .3], [0, -.5, .46], [0, -.34, .52], [0, -.24, .44]].map(v => { const p = at(v); p[1] = Math.max(.04, p[1]); return p; });
   for (let i = 0; i < 4; i++) { limb(items, look.limb, tail[i], tail[i + 1], .034 - i * .004); joint(tail[i + 1], .031 - i * .004); }
 }
-function monkey(items, p, held, isMe) {
+function monkey(items, p, held, isMe, phase = 0) {
   const hp = p.slice(0, 3), hq = p.slice(3, 7), yq = yawQ(facing(hq));
   const holding = held === true || held === -1, kind = isMe ? tool : held;
   const look = looks[isMe ? color : p[22]] || looks[0];
   // your own body sits a little back and down so it doesn't block your view
   const body = isMe ? V.add(hp, Q.rot(yq, [0, -.24, .1])) : hp;
   if (!isMe) {
-    items.push([look.head, M.trs(hp, hq)], [hatMeshes[p[23]] || hatMeshes[0], M.trs(hp, hq)]);
+    const headM = M.trs(hp, hq);
+    items.push([look.head, headM], [hatMeshes[p[23]] || hatMeshes[0], headM]);
+    face(items, headM, look, Math.max(0, Math.min(1, p[24] || 0)), phase);
     // the neck runs from the chest to the middle of the head, so it can't come apart
     limb(items, look.limb, V.add(body, Q.rot(yq, [0, -.2, 0])), hp, .075);
   }
@@ -550,12 +587,12 @@ function scene() {
   }
   for (const l of logs.values()) {
     items.push([logFor(l.v), M.trs([l.x, .11, l.z], yawQ(l.yaw))]);
-    if (l.v >= 50) sparkle(items, [l.x, .1, l.z], .35, .5, 6, 1);
+    if (l.v < 0) sparkle(items, [l.x, .1, l.z], .35, .5, 6, 1);
   }
   for (const e of effects) items.push([e.mesh, M.trs(e.p, Q.axis(0, 1, 0, e.life * 9))]);
-  for (const o of others.values()) {
+  for (const [id, o] of others) {
     o.show = o.show.map((v, i) => i > 20 ? o.p[i] : v + (o.p[i] - v) * .35); // smooth movement
-    monkey(items, o.show, o.p[21]);
+    monkey(items, o.show, o.p[21], false, id * 977);
   }
   const mine = [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q];
   const shared = items.slice(); // everything except your own first-person body
@@ -586,7 +623,7 @@ function scene() {
   let mirror = null;
   if (head.p[2] < MIRROR_Z && Math.hypot(head.p[0] + 11.6, head.p[2]) < 16) { // in the mirror you see your own head too
     const reflected = shared.slice();
-    monkey(reflected, [...mine, 0, 0, 0, 0, hands[1].held ? -1 : tool, color, hat], hands[1].held ? -1 : tool, false);
+    monkey(reflected, [...mine, hands[1].held ? -1 : tool, color, hat, mouth], hands[1].held ? -1 : tool, false);
     if (hands[0].held) reflected.push([logFor(hands[0].value), M.trs(hands[0].p)]);
     reflected.push([bagMesh, M.trs(bagPos())]);
     mirror = { pane, z: MIRROR_Z, items: reflected };

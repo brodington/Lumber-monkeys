@@ -1,6 +1,6 @@
 // Shared game rules. Runs on the server (multiplayer) and in the browser (solo).
 (function (root) {
-  const LOGS_PER_TREE = 3, RESPAWN = 20000, MAX_LOGS = 150, GOLD_CHANCE = 1 / 10, GOLD_VALUE = 50;
+  const LOGS_PER_TREE = 3, RESPAWN = 20000, MAX_LOGS = 150, GOLD_CHANCE = 1 / 10, GOLD_BONUS = 10;
   const MAP = { camp: 50, frostZ: -72, frost: 26, level: 5 };
   function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
   function makeTrees() {
@@ -41,7 +41,7 @@
       t.fellAt = Date.now();
       for (let i = 0; i < LOGS_PER_TREE; i++) {
         const a = Math.random() * Math.PI * 2;
-        this.addLog(t.x + Math.cos(a) * (0.8 + i * 0.2), t.z + Math.sin(a) * (0.8 + i * 0.2), Math.random() * Math.PI, t.gold ? GOLD_VALUE : t.logValue);
+        this.addLog(t.x + Math.cos(a) * (0.8 + i * 0.2), t.z + Math.sin(a) * (0.8 + i * 0.2), Math.random() * Math.PI, t.gold ? -(t.logValue + GOLD_BONUS) : t.logValue);
       }
     }
     take(id) { if (!this.logs.delete(id)) return false; this.emit({ t: 'logGone', id }); return true; }
