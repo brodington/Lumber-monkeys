@@ -113,8 +113,20 @@ class Renderer {
     const gl = this.gl, c = document.createElement('canvas'); c.width = 512; c.height = ch;
     const tex = gl.createTexture();
     let last = null;
+    const upload = () => {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    };
     return {
       tex, w, h,
+      paint(key, fn) { // custom drawing, redone only when key changes
+        if (key === last) return; last = key;
+        c.width = 1024; c.height = Math.round(1024 * h / w);
+        fn(c.getContext('2d'), c.width, c.height);
+        upload();
+      },
       set: lines => {
         if (lines.join('|') === last) return; last = lines.join('|');
         const g = c.getContext('2d');
@@ -122,10 +134,7 @@ class Renderer {
         g.fillStyle = '#3b2412'; g.textAlign = 'center'; g.textBaseline = 'middle';
         const gap = Math.min(54, (ch - 40) / lines.length);
         lines.forEach((s, i) => { g.font = `bold ${i ? 38 : 54}px sans-serif`; g.fillText(s, 256, ch / 2 + (i - (lines.length - 1) / 2) * gap, 470); });
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
-        for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        upload();
       },
     };
   }
