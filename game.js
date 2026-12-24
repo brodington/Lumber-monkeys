@@ -2,6 +2,7 @@ const canvas = document.getElementById('c'), statusEl = document.getElementById(
 const R = new Renderer(canvas), gl = R.gl;
 const I = [0, 0, 0, 1], yawQ = a => Q.axis(0, 1, 0, a);
 const BROWN = [.45, .27, .14], TAN = [.93, .76, .55], BARK = [.55, .34, .18], WOOD = [.9, .7, .42], DARK = [.12, .08, .06];
+const SNOW = [.95, .98, 1], ICE = [.62, .85, .95];
 const LEAF = [[.25, .68, .25], [.4, .78, .22], [.13, .52, .3]];
 const SHIRTS = [[.85, .16, .14], [.16, .42, .85], [.95, .6, .1], [.55, .25, .7], [.1, .6, .55]];
 // Gorilla movement tuning: monkey eye height, arm stretch, jump strength, top speed
@@ -12,18 +13,20 @@ const TOOLS = [
   { name: 'Starter Axe', price: 0, dmg: 1, head: [.62, .66, .72] },
   { name: 'Iron Axe', price: 30, dmg: 2, head: [.28, .34, .46] },
   { name: 'Gold Axe', price: 90, dmg: 3, head: [1, .8, .1] },
-  { name: 'Chainsaw', price: 200, dmg: 2, saw: true },
+  { name: 'Chainsaw', price: 200, dmg: 5, saw: true },
 ];
 const itemPos = i => [-8.75, 1, .9 + i * 1.75];
-const SHREDDER = { x: 0, z: -5 }, BAG_MAX = 10, COINS_PER_LOG = 5, EDGE = 30;
+const SHREDDER = { x: 0, z: -5 }, BAG_MAX = 10, MIRROR_Z = -.4, MAP = World.MAP;
 
 // ---------- meshes ----------
 function buildForest() {
   const g = new Geo(); let s = 99; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  g.cyl([.45, .76, .28], [0, -1, 0], 45, 45, 1, 40);
+  g.cyl([.45, .76, .28], [0, -1, 0], 125, 125, 1, 48);
+  g.cyl([.9, .94, 1], [0, -.5, MAP.frostZ], MAP.frost + 2, MAP.frost + 2, .503, 40);
   g.cyl([.8, .65, .42], [0, 0, 0], 5.5, 5.5, .004, 24);
-  for (let i = 0; i < 260; i++) {
-    const a = r() * 6.283, d = 6 + r() * 24, x = Math.cos(a) * d, z = Math.sin(a) * d;
+  g.box([.8, .65, .42], [0, .002, -27], 2, .004, 43); // path to the Frost Forest
+  for (let i = 0; i < 600; i++) {
+    const a = r() * 6.283, d = 6 + r() * 43, x = Math.cos(a) * d, z = Math.sin(a) * d;
     if (i % 3 === 0) { // flowers
       g.cyl([.2, .55, .2], [x, 0, z], .012, .012, .18, 5);
       g.ball([[1, .5, .7], [1, .9, .2], [.95, .95, 1]][(i / 3) % 3], [x, .2, z], .07, .045, .07, 6);
@@ -32,16 +35,25 @@ function buildForest() {
       g.ball([1, 1, 1], [x + .08, .39, z + .05], .04).ball([1, 1, 1], [x - .09, .37, z - .04], .035);
     } else g.cyl([.35, .66, .2], [x, 0, z], .06, 0, .15 + r() * .15, 4);
   }
-  for (let i = 0; i < 46; i++) { // border forest
-    const a = i / 46 * 6.283, x = Math.cos(a) * 32, z = Math.sin(a) * 32, h = 4 + r() * 3;
-    g.cyl(BARK, [x, 0, z], .5, .4, 2);
-    for (let k = 0; k < 3; k++) g.cyl(LEAF[2], [x, 1.5 + k * h * .25, z], 2.4 - k * .55, 0, h * .5, 9);
+  // border forests around both areas
+  for (const [cz, rad, other, orad, n, frost] of [[0, MAP.camp, MAP.frostZ, MAP.frost, 72, false], [MAP.frostZ, MAP.frost, 0, MAP.camp, 40, true]])
+    for (let i = 0; i < n; i++) {
+      const a = i / n * 6.283, x = Math.cos(a) * (rad + 2), z = cz + Math.sin(a) * (rad + 2), h = 4 + r() * 3;
+      if (Math.hypot(x, z - other) < orad + 1) continue;
+      g.cyl(BARK, [x, 0, z], .6, .5, 2);
+      for (let k = 0; k < 3; k++) g.cyl(frost ? ICE : LEAF[2], [x, 1.5 + k * h * .25, z], 2.8 - k * .65, 0, h * .5, 8);
+    }
+  for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283; g.cyl([.45, .62, .78], [Math.cos(a) * 112, -1, Math.sin(a) * 112 - 20], 26, 0, 18 + r() * 18, 8); }
+  for (let i = 0; i < 28; i++) {
+    const x = r() * 150 - 75, y = 15 + r() * 7, z = r() * 180 - 110;
+    for (let k = 0; k < 4; k++) g.ball([1, 1, 1], [x + k * 1.1, y + (k % 2) * .4, z], 1.1 + (k % 2) * .4, .8, 1, 7);
   }
-  for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; g.cyl([.45, .62, .78], [Math.cos(a) * 46, -1, Math.sin(a) * 46], 13, 0, 9 + r() * 9, 8); }
-  for (let i = 0; i < 12; i++) {
-    const x = r() * 60 - 30, y = 13 + r() * 5, z = r() * 60 - 30;
-    for (let k = 0; k < 4; k++) g.ball([1, 1, 1], [x + k * 1.1, y + (k % 2) * .4, z], 1.1 + (k % 2) * .4, .8, 1);
-  }
+  // Frost Forest gate, mirror frame and leaderboard posts
+  for (const x of [-11.5, 11.5]) g.cyl(ICE, [x, 0, -48.7], .35, .3, 5, 8).ball(SNOW, [x, 5.1, -48.7], .5);
+  g.box(ICE, [0, 4.8, -48.7], 23, .35, .35);
+  g.box(WOOD, [-11.6, 2.38, MIRROR_Z], 3.1, .14, .1).box(WOOD, [-11.6, .08, MIRROR_Z], 3.1, .14, .1);
+  for (const x of [-13.1, -10.1]) g.box(WOOD, [x, 1.23, MIRROR_Z], .14, 2.4, .1);
+  for (const x of [-4.4, -2.6]) g.cyl(BARK, [x, 0, -4.62], .09, .09, 1, 7);
   // tool shop
   g.box([.7, .5, .3], [-11, .006, 3.5], 4.6, .012, 7.4);
   for (let k = 0; k < 9; k++) {
@@ -89,6 +101,17 @@ function buildTorso(shirt) {
 }
 const forest = R.mesh(buildForest());
 const trees3 = [0, 1, 2].map(buildTree);
+const frostTree = new Geo().cyl([.45, .38, .4], [0, 0, 0], .34, .24, 4, 9);
+for (let k = 0; k < 3; k++) frostTree.cyl(ICE, [0, 2.5 + k * .95, 0], 1.8 - k * .45, 0, 1.6, 9).cyl(SNOW, [0, 3.35 + k * .95, 0], .96 - k * .24, 0, .76, 9);
+trees3.push(R.mesh(frostTree));
+const frostLog = R.mesh(new Geo().cyl(ICE, [-.3, 0, 0], .11, .11, .6, 8, Q.axis(0, 0, 1, -Math.PI / 2))
+  .cyl(SNOW, [-.305, 0, 0], .085, .085, .61, 8, Q.axis(0, 0, 1, -Math.PI / 2)));
+const arrowMesh = R.mesh(new Geo().box([.95, .2, .15], [0, 0, .025], .018, .012, .08)
+  .cyl([.95, .2, .15], [0, 0, -.015], .035, 0, .065, 6, Q.axis(1, 0, 0, -Math.PI / 2)));
+const pane = R.mesh((() => { // mirror glass, painted sky colour before the reflection
+  const g = new Geo(), c = [.76, 1.14, 1.36], p = [[-13.03, .15], [-10.17, .15], [-10.17, 2.31], [-13.03, 2.31]].map(([x, y]) => [x, y, MIRROR_Z]);
+  g.tri(p[0], p[2], p[1], c, [0, 0, 0], I); g.tri(p[0], p[3], p[2], c, [0, 0, 0], I); return g;
+})());
 const stumpMesh = R.mesh(new Geo().cyl(BARK, [0, 0, 0], .36, .34, .35, 9).cyl(WOOD, [0, .35, 0], .3, .3, .012, 9));
 const logMesh = R.mesh(new Geo().cyl(BARK, [-.3, 0, 0], .11, .11, .6, 8, Q.axis(0, 0, 1, -Math.PI / 2))
   .cyl(WOOD, [-.305, 0, 0], .085, .085, .61, 8, Q.axis(0, 0, 1, -Math.PI / 2)));
@@ -109,22 +132,37 @@ const bagMesh = R.mesh(new Geo().ball([.72, .58, .34], [0, 0, 0], .15, .17, .12)
 const chipMesh = R.mesh(new Geo().box(WOOD, [0, 0, 0], .05, .02, .035));
 const coinMesh = R.mesh(new Geo().cyl([1, .82, .1], [0, 0, 0], .08, .08, .02, 12, Q.axis(1, 0, 0, Math.PI / 2)));
 const looks = SHIRTS.map(c => ({ head: buildHead(c), torso: buildTorso(c) }));
-const helpSign = R.label(1.8, .95), shredSign = R.label(1.1, .55), wrist = R.label(.16, .08);
-helpSign.set(['LUMBER MONKEYS', 'Swing your axe to chop', 'Grip a log, drop it on your bag', 'Visit the shredder for coins']);
-shredSign.set(['SHREDDER', `${COINS_PER_LOG} coins per log`]);
+const helpSign = R.label(1.8, .95), shredSign = R.label(1.1, .55), wrist = R.label(.2, .12);
+const boardSign = R.label(2, 1.6, 410), gateSign = R.label(4, 2);
+gateSign.set(['FROST FOREST', `Reach level ${MAP.level}`, 'Logs worth 15 coins']);
+helpSign.set(['LUMBER MONKEYS', 'Swing your axe to chop', 'Grip a log, drop it on your bag', 'Shred logs for coins and XP']);
+shredSign.set(['SHREDDER', 'Logs: 5 coins, frost 15']);
 const shopSign = R.label(2.6, 1), itemSigns = TOOLS.map(() => R.label(1, .5));
 shopSign.set(['TOOL SHOP', 'Touch a tool, pull trigger']);
 
 // ---------- state ----------
 let trees = new World(() => {}).trees, logs = new Map(), others = new Map(), world = null, ws = null, myId = 0;
-let coins = 0, bag = 0;
-try { coins = +localStorage.getItem('coins') || 0; bag = Math.min(BAG_MAX, +localStorage.getItem('bag') || 0); } catch {}
+let coins = 0, bag = [], xp = 0, board = [];
+try { coins = +localStorage.getItem('coins') || 0; xp = +localStorage.getItem('xp') || 0;
+  bag = [].concat(JSON.parse(localStorage.getItem('bag') || '[]')).filter(v => v === 5 || v === 15).slice(0, BAG_MAX); } catch {}
 let owned = [0], tool = 0;
 try {
   owned = [...new Set([0, ...JSON.parse(localStorage.getItem('owned') || '[]')])];
   tool = +localStorage.getItem('tool') || 0; if (!owned.includes(tool)) tool = 0;
 } catch {}
-const save = () => { try { localStorage.setItem('owned', JSON.stringify(owned)); localStorage.setItem('tool', tool); localStorage.setItem('coins', coins); localStorage.setItem('bag', bag); } catch {} };
+const save = () => { try { localStorage.setItem('owned', JSON.stringify(owned)); localStorage.setItem('tool', tool); localStorage.setItem('coins', coins); localStorage.setItem('bag', JSON.stringify(bag)); localStorage.setItem('xp', xp); } catch {} };
+const nameEl = document.getElementById('name');
+let myName = 'Monkey' + Math.floor(100 + Math.random() * 900);
+try { myName = localStorage.getItem('name') || myName; localStorage.setItem('name', myName); } catch {}
+nameEl.value = myName;
+nameEl.onchange = () => { myName = nameEl.value.trim() || myName; nameEl.value = myName; try { localStorage.setItem('name', myName); } catch {} announce(); };
+// level 2 needs 40 XP, each level after that needs 40 more than the last
+const levelOf = xp => Math.floor((1 + Math.sqrt(1 + xp / 5)) / 2);
+const announce = () => { send({ t: 'me', name: myName, xp }); if (world) board = [{ name: myName, xp }]; };
+function addXp(n) {
+  const before = levelOf(xp); xp += n; save(); announce();
+  if (levelOf(xp) > before) [500, 700, 1000].forEach((f, i) => setTimeout(() => beep(f, .2, 'triangle'), i * 120));
+}
 const me = { pos: [0, 0, 0], yaw: 0, vel: [0, 0, 0], history: [] };
 const mkHand = () => ({ p: [0, 1, 0], q: I, anchor: null, normal: null, grip: false, held: null, prevTip: null, prevRel: null, cool: 0, press: false });
 const hands = [mkHand(), mkHand()];
@@ -132,12 +170,13 @@ let head = { p: [0, 1.6, 0], q: I }, effects = [], shredTimer = 0, lastSend = 0,
 
 // ---------- networking ----------
 function onMsg(m) {
-  if (m.t === 'welcome') { myId = m.id; trees = m.trees; logs = new Map(m.logs.map(l => [l.id, l])); statusEl.textContent = 'Online. Friends who open this same link join your forest.'; }
+  if (m.t === 'welcome') { myId = m.id; trees = m.trees; logs = new Map(m.logs.map(l => [l.id, l])); statusEl.textContent = 'Online. Friends who open this same link join your forest.'; announce(); }
   else if (m.t === 'tree') { const t = trees[m.id]; if (m.hp <= 0 && t.hp > 0) t.fall = performance.now(); t.hp = m.hp; }
   else if (m.t === 'log') logs.set(m.log.id, m.log);
   else if (m.t === 'logGone') logs.delete(m.id);
   else if (m.t === 'got') { const h = hands.find(h => h.waiting === m.id); if (h) { h.waiting = null; h.held = true; if (!h.grip) release(h); } }
   else if (m.t === 'pose') { const o = others.get(m.id); others.set(m.id, { p: m.p, show: o ? o.show : m.p.slice() }); }
+  else if (m.t === 'board') board = m.rows;
   else if (m.t === 'left') others.delete(m.id);
 }
 function send(m) {
@@ -145,13 +184,14 @@ function send(m) {
   else if (world) {
     if (m.t === 'hit') world.hit(m.id, m.d);
     if (m.t === 'take' && world.take(m.id)) onMsg({ t: 'got', id: m.id });
-    if (m.t === 'drop') world.addLog(m.x, m.z, 0);
+    if (m.t === 'drop') world.addLog(m.x, m.z, 0, m.v);
   }
 }
 function goSolo() {
   if (world) return;
   others.clear(); world = new World(onMsg); trees = world.snapshot().trees; logs = new Map();
   setInterval(() => world.tick(), 1000);
+  announce();
   statusEl.textContent = 'Solo mode (no server). Run server.js to play with friends.';
 }
 if (location.protocol.startsWith('http')) {
@@ -249,8 +289,16 @@ function locomote(dt, local) {
     const into = V.dot(me.vel, c.n); if (into < 0) me.vel = V.sub(me.vel, V.mul(c.n, into));
   }
   if (me.pos[1] <= 0) { me.pos[1] = 0; if (me.vel[1] < 0) me.vel = [me.vel[0] * .8, me.vel[1] < -3 ? -me.vel[1] * .35 : 0, me.vel[2] * .8]; }
-  const d = Math.hypot(me.pos[0], me.pos[2]);
-  if (d > EDGE) { me.pos[0] *= EDGE / d; me.pos[2] *= EDGE / d; }
+  keepInMap(me.pos);
+}
+
+function keepInMap(p) {
+  const open = levelOf(xp) >= MAP.level;
+  const areas = [[0, MAP.camp], [MAP.frostZ, MAP.frost]].slice(0, open ? 2 : 1)
+    .map(([cz, r]) => ({ cz, r, over: Math.hypot(p[0], p[2] - cz) - r }));
+  if (areas.some(a => a.over <= 0)) return;
+  const a = areas.sort((a, b) => a.over - b.over)[0], k = a.r / (a.r + a.over);
+  p[0] *= k; p[2] = a.cz + (p[2] - a.cz) * k;
 }
 
 // ---------- chopping, logs, bag, shredder ----------
@@ -262,6 +310,7 @@ function chop(tip) {
   lastHit = performance.now(); beep(190, .12);
   t.shake = performance.now(); t.notch = tip.slice();
   for (let i = 0; i < 10; i++) effects.push({ mesh: chipMesh, p: tip.slice(), v: [Math.random() * 3 - 1.5, Math.random() * 3, Math.random() * 3 - 1.5], life: .8 });
+  addXp(Math.min(TOOLS[tool].dmg, t.hp));
   send({ t: 'hit', id: t.id, d: TOOLS[tool].dmg });
   return true;
 }
@@ -277,27 +326,28 @@ function shop(point, reach) {
 function grab(h) {
   let best = null, bd = .55;
   for (const l of logs.values()) { const d = V.len(V.sub(h.p, [l.x, .11, l.z])); if (d < bd) { bd = d; best = l; } }
-  if (best && !h.held && !h.waiting) { h.waiting = best.id; send({ t: 'take', id: best.id }); }
+  if (best && !h.held && !h.waiting) { h.waiting = best.id; h.value = best.v; send({ t: 'take', id: best.id }); }
 }
 function release(h) {
   if (!h.held) return;
   h.held = null;
-  if (V.len(V.sub(h.p, bagPos())) < .35 && bag < BAG_MAX) { bag++; save(); beep(330, .15, 'triangle'); }
-  else if (Math.hypot(h.p[0] - SHREDDER.x, h.p[2] - SHREDDER.z) < 1.1) pay();
-  else send({ t: 'drop', x: h.p[0], z: h.p[2] });
+  if (V.len(V.sub(h.p, bagPos())) < .35 && bag.length < BAG_MAX) { bag.push(h.value); save(); beep(330, .15, 'triangle'); }
+  else if (Math.hypot(h.p[0] - SHREDDER.x, h.p[2] - SHREDDER.z) < 1.1) pay(h.value);
+  else send({ t: 'drop', x: h.p[0], z: h.p[2], v: h.value });
 }
-function pay() {
-  coins += COINS_PER_LOG; save(); beep(90, .35, 'sawtooth'); setTimeout(() => beep(1300, .2, 'triangle'), 250);
-  for (let i = 0; i < COINS_PER_LOG; i++) effects.push({ mesh: coinMesh, p: [0, 1.4, -4.7], v: [Math.random() * 2 - 1, 2.5 + Math.random(), 1 + Math.random()], life: 1.2 });
+function pay(value = 5) {
+  coins += value; addXp(value); beep(90, .35, 'sawtooth'); setTimeout(() => beep(1300, .2, 'triangle'), 250);
+  for (let i = 0; i < 5; i++) effects.push({ mesh: coinMesh, p: [0, 1.4, -4.7], v: [Math.random() * 2 - 1, 2.5 + Math.random(), 1 + Math.random()], life: 1.2 });
 }
 function gameplay(dt) {
   shredTimer -= dt;
-  if (bag > 0 && shredTimer <= 0 && Math.hypot(head.p[0] - SHREDDER.x, head.p[2] - SHREDDER.z) < 1.9) {
-    bag--; shredTimer = .45; pay();
-    effects.push({ mesh: logMesh, p: bagPos(), to: [0, 1.3, -5], from: bagPos(), life: .4, max: .4 });
+  if (bag.length > 0 && shredTimer <= 0 && Math.hypot(head.p[0] - SHREDDER.x, head.p[2] - SHREDDER.z) < 1.9) {
+    const value = bag.pop(); shredTimer = .45; pay(value);
+    effects.push({ mesh: value > 5 ? frostLog : logMesh, p: bagPos(), to: [0, 1.3, -5], from: bagPos(), life: .4, max: .4 });
   }
-  TOOLS.forEach((t, i) => itemSigns[i].set([t.name, tool === i ? 'EQUIPPED' : owned.includes(i) ? 'OWNED' : `${t.price} coins`]));
-  wrist.set([`${coins} coins`, `Bag ${bag}/${BAG_MAX}`]);
+  TOOLS.forEach((t, i) => itemSigns[i].set([t.name, tool === i ? 'EQUIPPED' : owned.includes(i) ? 'OWNED' : `${t.price} coins`, `Power ${t.dmg}`]));
+  wrist.set([`Lv ${levelOf(xp)}  ${coins} coins`, `Bag ${bag.length}/${BAG_MAX}`, `Camp ${Math.round(Math.hypot(head.p[0], head.p[2]))} m`]);
+  boardSign.set(['LEADERBOARD', ...board.map((r, i) => `${i + 1}. ${r.name}  -  Lv ${levelOf(r.xp)}`)]);
   for (const e of effects) {
     e.life -= dt;
     if (e.to) { const k = 1 - Math.max(0, e.life) / e.max; e.p = V.add(V.add(e.from, V.mul(V.sub(e.to, e.from), k)), [0, Math.sin(k * Math.PI) * .8, 0]); }
@@ -339,12 +389,12 @@ function scene() {
       const k = falling ? ((now - t.fall) / 1400) ** 2 * 1.55 : now - t.shake < 250 ? Math.sin(now / 25) * .025 : 0;
       items.push([trees3[t.kind], M.trs([t.x, falling ? .3 : 0, t.z], Q.axis(1, 0, 0, k))]);
     }
-    if (t.hp > 0 && t.hp < World.TREE_HP && t.notch) {
-      const n = V.norm([t.notch[0] - t.x, 0, t.notch[2] - t.z]), s = (World.TREE_HP - t.hp) / 2;
+    if (t.hp > 0 && t.hp < t.max && t.notch) {
+      const n = V.norm([t.notch[0] - t.x, 0, t.notch[2] - t.z]), s = .5 + 2 * (t.max - t.hp) / t.max;
       items.push([notchMesh, M.trs([t.x + n[0] * .22, t.notch[1], t.z + n[2] * .22], yawQ(Math.atan2(n[0], n[2])), [s, s, 1])]);
     }
   }
-  for (const l of logs.values()) items.push([logMesh, M.trs([l.x, .11, l.z], yawQ(l.yaw))]);
+  for (const l of logs.values()) items.push([l.v > 5 ? frostLog : logMesh, M.trs([l.x, .11, l.z], yawQ(l.yaw))]);
   for (const e of effects) items.push([e.mesh, M.trs(e.p, Q.axis(0, 1, 0, e.life * 9))]);
   for (const [id, o] of others) {
     o.show = o.show.map((v, i) => v + (o.p[i] - v) * .35); // smooth movement
@@ -355,17 +405,24 @@ function scene() {
   monkey(items, mine, look, !!hands[1].held, true);
   if (hands[0].held) items.push([logMesh, M.trs(hands[0].p)]);
   items.push([look.torso, M.trs(V.add(head.p, Q.rot(yawQ(head.yaw), [0, -.24, .1])), yawQ(head.yaw))]); // your own body, kept out of view
-  items.push([bagMesh, M.trs(bagPos(), I, [1 + bag * .04, 1 + bag * .03, 1 + bag * .04])]);
+  items.push([bagMesh, M.trs(bagPos(), I, [1 + bag.length * .04, 1 + bag.length * .03, 1 + bag.length * .04])]);
   TOOLS.forEach((_, i) => items.push([toolMeshes[i], M.trs(V.add(itemPos(i), [0, -.15, 0]), Q.axis(1, 0, 0, Math.PI / 2), [1.3, 1.3, 1.3])]));
+  items.push([arrowMesh, M.trs(V.add(hands[0].p, [0, .22, 0]), yawQ(Math.atan2(head.p[0], head.p[2])))]); // points to camp
   const east = yawQ(Math.PI / 2);
   const labels = [
+    [boardSign, M.trs([-3.5, 1.7, -4.6])],
+    [gateSign, M.trs([0, 3.5, -48.5])],
     [shopSign, M.trs([-8.3, 3.35, 3.5], east)],
     ...itemSigns.map((s, i) => [s, M.trs([-8.36, .42, itemPos(i)[2]], east)]),
     [helpSign, M.trs([3, 1.8, -4.5])],
     [shredSign, M.trs([0, 2.1, -5.3])],
     [wrist, M.trs(V.add(hands[0].p, [0, .11, 0]), head.q)],
   ];
-  return [items, labels];
+  let mirror = null;
+  if (head.p[2] < MIRROR_Z && Math.hypot(head.p[0] + 11.6, head.p[2]) < 16) { // in the mirror you see your own head too
+    mirror = { pane, z: MIRROR_Z, items: [...items, [look.head, M.trs(head.p, head.q)]] };
+  }
+  return [items, labels, mirror];
 }
 
 function step(dt, local) {
@@ -426,12 +483,12 @@ function xrFrame(t, frame) {
   step(dt, local);
   const layer = session.renderState.baseLayer;
   gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
-  gl.clearColor(.55, .82, .98, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  const [items, labels] = scene();
+  gl.clearColor(.55, .82, .98, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+  const [items, labels, mirror] = scene();
   const rigInv = M.mul(M.trs([0, 0, 0], yawQ(-me.yaw)), M.trs(V.mul(V.add(me.pos, [0, lift || 0, 0]), -1)));
   for (const view of viewer.views) {
     const r = layer.getViewport(view); gl.viewport(r.x, r.y, r.width, r.height);
-    R.draw(M.mul(view.projectionMatrix, M.mul(view.transform.inverse.matrix, rigInv)), items, labels);
+    R.draw(M.mul(view.projectionMatrix, M.mul(view.transform.inverse.matrix, rigInv)), items, labels, mirror);
   }
 }
 navigator.xr?.isSessionSupported('immersive-vr').then(ok => { if (ok) { vrBtn.disabled = false; vrBtn.textContent = 'Enter VR'; } });
@@ -439,7 +496,7 @@ vrBtn.onclick = async () => {
   audio = audio || new AudioContext();
   session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
   await gl.makeXRCompatible();
-  session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
+  session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl, { stencil: true }) });
   refSpace = await session.requestReferenceSpace('local-floor');
   session.onend = () => { session = null; gl.bindFramebuffer(gl.FRAMEBUFFER, null); requestAnimationFrame(flatFrame); };
   lift = null; lastT = performance.now(); session.requestAnimationFrame(xrFrame);
@@ -448,6 +505,7 @@ vrBtn.onclick = async () => {
 // ---------- keyboard and mouse preview ----------
 const keys = {}; let pitch = -.1, swing = 0, dragged = 0;
 addEventListener('keydown', e => {
+  if (e.target === nameEl) return;
   keys[e.code] = true;
   if (e.code === 'KeyE' && !e.repeat) { const h = hands[0]; if (h.held) release(h); else if (!shop([head.p[0], 1, head.p[2]], 1.6)) grab(h); }
 });
@@ -478,7 +536,7 @@ function flatFrame(t) {
   if (swing > 0 && swing < .17) chop(at([0, -.15, -1])) || chop(at([0, -.15, -1.4]));
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  gl.viewport(0, 0, w, h); gl.clearColor(.55, .82, .98, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.viewport(0, 0, w, h); gl.clearColor(.55, .82, .98, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
   const inv = M.mul(M.trs([0, 0, 0], Q.axis(1, 0, 0, -pitch)), M.mul(M.trs([0, 0, 0], yawQ(-me.yaw)), M.trs(V.mul(head.p, -1))));
   R.draw(M.mul(M.perspective(1.25, w / h, .05, 200), inv), ...scene());
 }

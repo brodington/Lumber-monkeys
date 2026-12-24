@@ -80,7 +80,7 @@ class Geo {
 
 class Renderer {
   constructor(canvas) {
-    const gl = this.gl = canvas.getContext('webgl', { antialias: true, xrCompatible: true });
+    const gl = this.gl = canvas.getContext('webgl', { antialias: true, stencil: true, xrCompatible: true });
     const prog = (vs, fs) => {
       const p = gl.createProgram();
       for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
@@ -91,11 +91,11 @@ class Renderer {
       gl.linkProgram(p); return p;
     };
     this.solid = prog(
-      `attribute vec3 p,n,c; uniform mat4 vp,m; varying vec3 col; varying float fog;
-       void main(){ vec3 N=normalize(mat3(m)*n); float l=dot(N,normalize(vec3(.4,.9,.3)));
+      `attribute vec3 p,n,c; uniform mat4 vp,m; varying vec3 col; varying float fog, wz;
+       void main(){ wz=(m*vec4(p,1.)).z; vec3 N=normalize(mat3(m)*n); float l=dot(N,normalize(vec3(.4,.9,.3)));
        col=c*(l>.45?1.08:l>0.?.9:.72); gl_Position=vp*m*vec4(p,1.); fog=clamp((gl_Position.w-18.)/45.,0.,.85); }`,
-      `precision mediump float; varying vec3 col; varying float fog;
-       void main(){ gl_FragColor=vec4(mix(col,vec3(.55,.82,.98),fog),1.); }`);
+      `precision mediump float; varying vec3 col; varying float fog, wz; uniform float clipZ;
+       void main(){ if(wz>clipZ) discard; gl_FragColor=vec4(mix(col,vec3(.55,.82,.98),fog),1.); }`);
     this.text = prog(
       `attribute vec2 p; uniform mat4 vp,m; varying vec2 uv;
        void main(){ uv=vec2(p.x+.5,.5-p.y); gl_Position=vp*m*vec4(p,0.,1.); }`,
@@ -109,8 +109,8 @@ class Renderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.v), gl.STATIC_DRAW);
     return { buf, count: geo.v.length / 9 };
   }
-  label(w, h) {
-    const gl = this.gl, c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  label(w, h, ch = 256) {
+    const gl = this.gl, c = document.createElement('canvas'); c.width = 512; c.height = ch;
     const tex = gl.createTexture();
     let last = null;
     return {
@@ -118,9 +118,10 @@ class Renderer {
       set: lines => {
         if (lines.join('|') === last) return; last = lines.join('|');
         const g = c.getContext('2d');
-        g.fillStyle = '#5b3a1e'; g.fillRect(0, 0, 512, 256); g.fillStyle = '#f3d9a4'; g.fillRect(12, 12, 488, 232);
+        g.fillStyle = '#5b3a1e'; g.fillRect(0, 0, 512, ch); g.fillStyle = '#f3d9a4'; g.fillRect(12, 12, 488, ch - 24);
         g.fillStyle = '#3b2412'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        lines.forEach((s, i) => { g.font = `bold ${i ? 38 : 54}px sans-serif`; g.fillText(s, 256, 128 + (i - (lines.length - 1) / 2) * 54, 470); });
+        const gap = Math.min(54, (ch - 40) / lines.length);
+        lines.forEach((s, i) => { g.font = `bold ${i ? 38 : 54}px sans-serif`; g.fillText(s, 256, ch / 2 + (i - (lines.length - 1) / 2) * gap, 470); });
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
         for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
@@ -128,7 +129,7 @@ class Renderer {
       },
     };
   }
-  draw(vp, items, labels) {
+  draw(vp, items, labels, mirror) {
     const gl = this.gl;
     const attr = (p, name, size, stride, off) => {
       const a = gl.getAttribLocation(p, name); gl.enableVertexAttribArray(a);
@@ -137,10 +138,27 @@ class Renderer {
     let p = this.solid; gl.useProgram(p);
     gl.uniformMatrix4fv(gl.getUniformLocation(p, 'vp'), false, vp);
     const um = gl.getUniformLocation(p, 'm'), used = [];
-    for (const [mesh, m] of items) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
-      used[0] = attr(p, 'p', 3, 36, 0); used[1] = attr(p, 'n', 3, 36, 12); used[2] = attr(p, 'c', 3, 36, 24);
-      gl.uniformMatrix4fv(um, false, m); gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    const uc = gl.getUniformLocation(p, 'clipZ'), uvp = gl.getUniformLocation(p, 'vp');
+    const paint = list => {
+      for (const [mesh, m] of list) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+        used[0] = attr(p, 'p', 3, 36, 0); used[1] = attr(p, 'n', 3, 36, 12); used[2] = attr(p, 'c', 3, 36, 24);
+        gl.uniformMatrix4fv(um, false, m); gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      }
+    };
+    gl.uniform1f(uc, 1e6); paint(items);
+    if (mirror) {
+      const pane = [[mirror.pane, M.trs([0, 0, 0])]];
+      // 1. mark the visible mirror pixels
+      gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.ALWAYS, 1, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+      gl.colorMask(false, false, false, false); gl.depthMask(false); paint(pane);
+      // 2. fill them with sky and reset their depth
+      gl.colorMask(true, true, true, true); gl.depthMask(true); gl.stencilFunc(gl.EQUAL, 1, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+      gl.depthFunc(gl.ALWAYS); gl.depthRange(1, 1); paint(pane); gl.depthRange(0, 1); gl.depthFunc(gl.LESS);
+      // 3. draw the flipped world inside the mirror
+      const flip = M.trs([0, 0, 2 * mirror.z], undefined, [1, 1, -1]);
+      gl.uniformMatrix4fv(uvp, false, M.mul(vp, flip)); gl.uniform1f(uc, mirror.z); paint(mirror.items);
+      gl.disable(gl.STENCIL_TEST); gl.uniformMatrix4fv(uvp, false, vp);
     }
     used.forEach(a => gl.disableVertexAttribArray(a));
     p = this.text; gl.useProgram(p);

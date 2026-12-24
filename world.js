@@ -1,47 +1,55 @@
 // Shared game rules. Runs on the server (multiplayer) and in the browser (solo).
 (function (root) {
-  const TREE_HP = 5, LOGS_PER_TREE = 3, RESPAWN = 20000, MAX_LOGS = 90;
+  const LOGS_PER_TREE = 3, RESPAWN = 20000, MAX_LOGS = 150;
+  const MAP = { camp: 50, frostZ: -72, frost: 26, level: 5 };
   function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
   function makeTrees() {
     const r = rng(7), trees = [];
-    for (let tries = 0; trees.length < 34 && tries < 4000; tries++) {
-      const a = r() * Math.PI * 2, d = 8 + r() * 20;
-      const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      if (x > -15 && x < -6.5 && z > -2 && z < 9) continue; // shop
-      if (trees.some(t => Math.hypot(t.x - x, t.z - z) < 3)) continue;
-      trees.push({ id: trees.length, x, z, kind: trees.length % 3, hp: TREE_HP, fellAt: 0 });
-    }
+    const fill = (count, pick, kind, hp, logValue) => {
+      for (let tries = 0, n = 0; n < count && tries < 9000; tries++) {
+        const [x, z] = pick();
+        if (x > -15 && x < -6.5 && z > -5 && z < 9) continue; // shop and mirror
+        if (trees.some(t => Math.hypot(t.x - x, t.z - z) < 3.2)) continue;
+        trees.push({ id: trees.length, x, z, kind: kind(), hp, max: hp, logValue, fellAt: 0 }); n++;
+      }
+    };
+    const disc = (cz, min, max) => () => {
+      const a = r() * Math.PI * 2, d = Math.sqrt(min * min + r() * (max * max - min * min));
+      return [Math.cos(a) * d, cz + Math.sin(a) * d];
+    };
+    fill(90, disc(0, 8, 46), () => trees.length % 3, 12, 5);
+    fill(24, disc(MAP.frostZ, 0, 22), () => 3, 20, 15);
     return trees;
   }
   class World {
     constructor(emit) { this.emit = emit; this.trees = makeTrees(); this.logs = new Map(); this.nextLog = 1; }
     snapshot() { return { trees: this.trees.map(t => ({ ...t })), logs: [...this.logs.values()] }; }
-    addLog(x, z, yaw) {
+    addLog(x, z, yaw, v = 5) {
       if (this.logs.size >= MAX_LOGS) {
         const old = this.logs.keys().next().value;
         this.logs.delete(old); this.emit({ t: 'logGone', id: old });
       }
-      const log = { id: this.nextLog++, x, z, yaw };
+      const log = { id: this.nextLog++, x, z, yaw, v };
       this.logs.set(log.id, log); this.emit({ t: 'log', log });
     }
     hit(id, dmg = 1) {
       const t = this.trees[id];
       if (!t || t.hp <= 0) return;
-      t.hp = Math.max(0, t.hp - Math.max(1, Math.min(3, dmg | 0))); this.emit({ t: 'tree', id, hp: t.hp });
+      t.hp = Math.max(0, t.hp - Math.max(1, Math.min(5, dmg | 0))); this.emit({ t: 'tree', id, hp: t.hp });
       if (t.hp > 0) return;
       t.fellAt = Date.now();
       for (let i = 0; i < LOGS_PER_TREE; i++) {
         const a = Math.random() * Math.PI * 2;
-        this.addLog(t.x + Math.cos(a) * (0.8 + i * 0.2), t.z + Math.sin(a) * (0.8 + i * 0.2), Math.random() * Math.PI);
+        this.addLog(t.x + Math.cos(a) * (0.8 + i * 0.2), t.z + Math.sin(a) * (0.8 + i * 0.2), Math.random() * Math.PI, t.logValue);
       }
     }
     take(id) { if (!this.logs.delete(id)) return false; this.emit({ t: 'logGone', id }); return true; }
     tick() {
       for (const t of this.trees) if (t.hp <= 0 && Date.now() - t.fellAt > RESPAWN) {
-        t.hp = TREE_HP; this.emit({ t: 'tree', id: t.id, hp: t.hp });
+        t.hp = t.max; this.emit({ t: 'tree', id: t.id, hp: t.hp });
       }
     }
   }
-  World.TREE_HP = TREE_HP;
+  World.MAP = MAP;
   if (typeof module !== 'undefined') module.exports = World; else root.World = World;
 })(this);

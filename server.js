@@ -3,7 +3,11 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const World = require('./world.js');
 const PORT = process.env.PORT || 3000;
 const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js' };
-const rooms = new Map();
+const rooms = new Map(), boards = new Map(); // leaderboards last until the server restarts
+function sendBoard(room) {
+  const rows = [...room.board].map(([name, xp]) => ({ name, xp })).sort((a, b) => b.xp - a.xp).slice(0, 6);
+  room.players.forEach(p => send(p, { t: 'board', rows }));
+}
 
 const server = http.createServer((req, res) => {
   const file = FILES[req.url.split('?')[0]];
@@ -24,7 +28,8 @@ const send = (p, msg) => { if (!p.socket.destroyed) p.socket.write(frame(Buffer.
 function getRoom(code) {
   let room = rooms.get(code);
   if (!room) {
-    room = { players: new Map(), nextId: 1 };
+    if (!boards.has(code) && boards.size < 500) boards.set(code, new Map());
+    room = { players: new Map(), nextId: 1, board: boards.get(code) || new Map() };
     room.world = new World(msg => room.players.forEach(p => send(p, msg)));
     rooms.set(code, room);
   }
@@ -32,7 +37,15 @@ function getRoom(code) {
 }
 
 function onMessage(room, me, m) {
-  if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 22 && m.p.every(Number.isFinite)) {
+  if (m.t === 'me' && typeof m.name === 'string' && Number.isFinite(m.xp)) {
+    const name = m.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 14);
+    if (name && (room.board.has(name) || room.board.size < 200)) {
+      if (me.name && me.name !== name) room.board.delete(me.name); // renamed
+      me.name = name;
+      room.board.set(name, Math.max(room.board.get(name) || 0, Math.min(1e7, Math.floor(m.xp))));
+      sendBoard(room);
+    }
+  } else if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 22 && m.p.every(Number.isFinite)) {
     room.players.forEach(p => { if (p !== me) send(p, { t: 'pose', id: me.id, p: m.p }); });
   } else if (m.t === 'hit' && Number.isInteger(m.id)) {
     if (Date.now() - me.lastHit < 250) return;
@@ -40,7 +53,8 @@ function onMessage(room, me, m) {
   } else if (m.t === 'take' && Number.isInteger(m.id)) {
     if (room.world.take(m.id) && ++me.held) send(me, { t: 'got', id: m.id });
   } else if (m.t === 'drop' && Number.isFinite(m.x) && Number.isFinite(m.z) && me.held > 0) {
-    me.held--; room.world.addLog(Math.max(-29, Math.min(29, m.x)), Math.max(-29, Math.min(29, m.z)), 0);
+    me.held--; const clamp = v => Math.max(-110, Math.min(110, v));
+    room.world.addLog(clamp(m.x), clamp(m.z), 0, m.v === 15 ? 15 : 5);
   }
 }
 
