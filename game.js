@@ -203,7 +203,7 @@ shopSign.set(['TOOL SHOP', 'Touch a tool, pull trigger']);
 
 // ---------- state ----------
 let trees = new World(() => {}).trees, logs = new Map(), others = new Map(), world = null, ws = null, myId = 0;
-let coins = 0, bag = [], xp = 0, board = [];
+let isDev = false, devCode = '', coins = 0, bag = [], xp = 0, board = [];
 try { coins = +localStorage.getItem('coins') || 0; xp = +localStorage.getItem('xp') || 0;
   bag = [].concat(JSON.parse(localStorage.getItem('bag') || '[]')).map(v => v === 50 ? -15 : v).filter(v => [5, 15, -15, -25].includes(v)).slice(0, BAG_MAX); } catch {}
 let owned = [0], tool = 0;
@@ -222,7 +222,7 @@ let myName = 'Monkey' + Math.floor(100 + Math.random() * 900);
 try { myName = localStorage.getItem('name') || myName; localStorage.setItem('name', myName); } catch {}
 nameEl.value = myName;
 let color = 0, room = (new URLSearchParams(location.search).get('room') || 'forest').toLowerCase().slice(0, 16);
-try { color = +localStorage.getItem('color') || 0; } catch {}
+try { color = +localStorage.getItem('color') || 0; devCode = localStorage.getItem('devCode') || ''; } catch {}
 function setName(name) { myName = name.trim() || myName; nameEl.value = myName; try { localStorage.setItem('name', myName); } catch {} announce(); }
 nameEl.onchange = () => setName(nameEl.value);
 // level 2 needs 40 XP, each level after that needs 40 more than the last
@@ -233,7 +233,7 @@ function addXp(n) {
   if (levelOf(xp) > before) [500, 700, 1000].forEach((f, i) => setTimeout(() => beep(f, .2, 'triangle'), i * 120));
 }
 const me = { pos: [0, 0, 0], yaw: 0, vel: [0, 0, 0], history: [] };
-const mkHand = () => ({ p: [0, 1, 0], q: I, anchor: null, normal: null, grip: false, held: null, prevTip: null, prevRel: null, cool: 0, press: false, key: null, tapped: false });
+const mkHand = () => ({ p: [0, 1, 0], q: I, anchor: null, normal: null, grip: false, held: null, prevTip: null, button: null, prevRel: null, cool: 0, press: false, key: null, tapped: false });
 const hands = [mkHand(), mkHand()];
 let head = { p: [0, 1.6, 0], q: I }, effects = [], shredTimer = 0, lastSend = 0, lastHit = 0;
 
@@ -244,16 +244,18 @@ FURS.forEach((_, i) => KEYS.push({ id: 'color' + i, x: i / 8, y: 0, w: 1 / 8, h:
 ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL_', 'ZXCVBNM'].forEach((row, r) =>
   [...row].forEach((c, i) => KEYS.push({ id: c, x: i / 10, y: (r + 1) / 6, w: .1, h: 1 / 6 })));
 KEYS.push({ id: 'DEL', x: .7, y: 4 / 6, w: .3, h: 1 / 6 }, { id: 'NAME', x: 0, y: 5 / 6, w: .3, h: 1 / 6 },
-  { id: 'ROOM', x: .3, y: 5 / 6, w: .3, h: 1 / 6 }, { id: 'ENTER', x: .6, y: 5 / 6, w: .4, h: 1 / 6 });
+  { id: 'ROOM', x: .3, y: 5 / 6, w: .3, h: 1 / 6 }, { id: 'CODE', x: .6, y: 5 / 6, w: .18, h: 1 / 6 }, { id: 'ENTER', x: .78, y: 5 / 6, w: .22, h: 1 / 6 });
 let editing = 'NAME', draft = null, note = 'Tap NAME or ROOM, type, then ENTER';
 function pressKey(id) {
   beep(700, .05, 'square', .06);
   if (id.startsWith('color')) { color = +id.slice(5); note = 'Color changed!'; try { localStorage.setItem('color', color); } catch {} }
   else if (id === 'NAME' || id === 'ROOM') { editing = id; draft = ''; note = `Type a new ${id.toLowerCase()}, then ENTER`; }
-  else if (id === 'DEL') draft = (draft ?? (editing === 'NAME' ? myName : room)).slice(0, -1);
+  else if (id === 'CODE') { editing = 'CODE'; draft = ''; note = 'Type the developer code'; }
+  else if (id === 'DEL') draft = (draft ?? (editing === 'NAME' ? myName : editing === 'ROOM' ? room : '')).slice(0, -1);
   else if (id === 'ENTER') {
     if (!draft) return;
-    if (editing === 'NAME') { setName(draft); note = 'Name saved!'; }
+    if (editing === 'CODE') { devCode = draft; try { localStorage.setItem('devCode', devCode); } catch {} send({ t: 'dev', code: devCode }); note = 'Checking code...'; editing = 'NAME'; }
+    else if (editing === 'NAME') { setName(draft); note = 'Name saved!'; }
     else { joinRoom(draft); note = 'Joining room...'; }
     draft = null;
   } else draft = ((draft ?? '') + (editing === 'ROOM' ? id.toLowerCase() : id)).slice(0, 14);
@@ -280,17 +282,21 @@ function drawComputer() {
     }
   });
   const show = (field, value) => editing === field && draft !== null ? draft + '_' : value;
-  pcScreen.set([`NAME: ${show('NAME', myName)}`, `ROOM: ${show('ROOM', room)}`, `${others.size + 1} in this room`, note]);
+  pcScreen.set([`NAME: ${show('NAME', myName)}`, `ROOM: ${show('ROOM', room)}`, ...(editing === 'CODE' ? [`CODE: ${'*'.repeat((draft || '').length)}_`] : []), `${others.size + 1} in this room`, note]);
 }
 
 // ---------- networking ----------
 function onMsg(m) {
-  if (m.t === 'welcome') { clearInterval(soloTimer); world = null; note = `Connected to room ${room}`; myId = m.id; trees = m.trees; logs = new Map(m.logs.map(l => [l.id, l])); statusEl.textContent = 'Online. Friends who open this same link join your forest.'; announce(); }
+  if (m.t === 'welcome') { clearInterval(soloTimer); world = null; note = `Connected to room ${room}`; myId = m.id;
+    isDev = false; if (devCode) send({ t: 'dev', code: devCode });
+    if (inMode()) leaveMode(); trees = m.trees; logs = new Map(m.logs.map(l => [l.id, l])); statusEl.textContent = 'Online. Friends who open this same link join your forest.'; announce(); }
   else if (m.t === 'tree') { const t = trees[m.id]; if (m.hp <= 0 && t.hp > 0) t.fall = performance.now(); t.hp = m.hp; if ('gold' in m) t.gold = m.gold; }
   else if (m.t === 'log') logs.set(m.log.id, m.log);
   else if (m.t === 'logGone') logs.delete(m.id);
   else if (m.t === 'got') { const h = hands.find(h => h.waiting === m.id); if (h) { h.waiting = null; h.held = true; if (!h.grip) release(h); } }
   else if (m.t === 'pose') { const o = others.get(m.id); others.set(m.id, { p: m.p, show: o ? o.show : m.p.slice() }); }
+  else if (m.t === 'dev') { isDev = m.ok; note = m.ok ? 'Welcome, developer!' : 'Wrong code'; }
+  else if (m.t === 'game') onGame(m);
   else if (m.t === 'board') board = m.rows;
   else if (m.t === 'left') others.delete(m.id);
 }
@@ -365,7 +371,7 @@ function listen() {
 function collide(p, rad) {
   let q = p.slice(), n = null;
   const solids = trees.map(t => ({ x: t.x, z: t.z, r: t.hp > 0 ? .31 : .35, h: t.hp > 0 ? 4 : .36 }));
-  solids.push({ x: 3, z: -4.5, r: .12, h: 1.4 });
+  solids.push({ x: 3, z: -4.5, r: .12, h: 1.4 }, { x: JOIN[0], z: JOIN[2], r: .3, h: .8 });
   for (const c of solids) {
     const dx = q[0] - c.x, dz = q[2] - c.z, d = Math.hypot(dx, dz), side = c.r + rad - d, top = c.h + rad - q[1];
     if (side <= 0 || top <= 0) continue;
@@ -373,6 +379,7 @@ function collide(p, rad) {
     else { n = [dx / (d || 1), 0, dz / (d || 1)]; q[0] += n[0] * side; q[2] += n[2] * side; }
   }
   for (const [x0, x1, y0, y1, z0, z1] of [
+    ...modeSolids(q),
     [-.76, .76, 0, 1.54, -5.56, -4.44],                                   // shredder
     [-13.4, -13, 0, 3, -.35, 7.35],                                       // shop back wall
     [-13.4, -9.9, 0, 3, -.35, 0], [-13.4, -9.9, 0, 3, 7, 7.35],           // shop side walls
@@ -394,6 +401,7 @@ function collide(p, rad) {
 // ---------- gorilla tag movement ----------
 // A hand that touches something sticks there, so moving your arm moves your body.
 function locomote(dt, local) {
+  if (frozen()) { me.vel = [0, 0, 0]; me.history = []; return; } // monster's countdown
   const start = me.pos.slice();
   me.vel[1] -= 9.8 * dt;
   if (!hands.some(h => h.anchor)) me.pos = V.add(me.pos, V.mul(me.vel, dt));
@@ -446,6 +454,11 @@ function locomote(dt, local) {
 }
 
 function keepInMap(p) {
+  if (zoneAt(p[0])) {
+    const z = ZONES[zoneIndex(p)], edge = z.half - .2;
+    p[0] = Math.max(z.x - edge, Math.min(z.x + edge, p[0])); p[2] = Math.max(z.z - edge, Math.min(z.z + edge, p[2]));
+    return;
+  }
   const open = levelOf(xp) >= MAP.level;
   const areas = [[0, MAP.camp], [MAP.frostZ, MAP.frost]].slice(0, open ? 2 : 1)
     .map(([cz, r]) => ({ cz, r, over: Math.hypot(p[0], p[2] - cz) - r }));
@@ -509,6 +522,7 @@ function pay(value = 5) {
 }
 function gameplay(dt) {
   listen();
+  modeUpdate(dt);
   shredTimer -= dt;
   if (bag.length > 0 && shredTimer <= 0 && Math.hypot(head.p[0] - SHREDDER.x, head.p[2] - SHREDDER.z) < 1.9) {
     const value = bag.pop(); shredTimer = .45; pay(value);
@@ -517,7 +531,7 @@ function gameplay(dt) {
   TOOLS.forEach((t, i) => itemSigns[i].set([t.name, tool === i ? 'EQUIPPED' : owned.includes(i) ? 'OWNED' : `${t.price} coins`, `Power ${t.dmg}`]));
   HATS.forEach((h, i) => hatSigns[i].set([h.name, hat === i ? 'WEARING' : ownedHats.includes(i) ? 'OWNED' : `${h.price} coins`]));
   drawComputer();
-  wrist.set([`Lv ${levelOf(xp)}  ${coins} coins`, `Bag ${bag.length}/${BAG_MAX}`, `Camp ${Math.round(Math.hypot(head.p[0], head.p[2]))} m`]);
+  wrist.set(modeWrist() || [`Lv ${levelOf(xp)}  ${coins} coins`, `Bag ${bag.length}/${BAG_MAX}`, `Camp ${Math.round(Math.hypot(head.p[0], head.p[2]))} m`]);
   boardSign.set(['LEADERBOARD', ...board.map((r, i) => `${i + 1}. ${r.name}  -  Lv ${levelOf(r.xp)}`)]);
   for (const e of effects) {
     e.life -= dt;
@@ -527,7 +541,7 @@ function gameplay(dt) {
   effects = effects.filter(e => e.life > 0);
   if (performance.now() - lastSend > 66) {
     lastSend = performance.now();
-    send({ t: 'pose', p: [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q, hands[0].held || hands[1].held ? -1 : tool, color, hat, mouth].map(v => +v.toFixed(3)) });
+    send({ t: 'pose', p: [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q, hands[0].held || hands[1].held ? -1 : tool, color, hat, mouth, 0].map(v => +v.toFixed(3)) });
   }
 }
 
@@ -547,13 +561,21 @@ function lowerBody(items, hp, yq, look) {
 function monkey(items, p, held, isMe, phase = 0) {
   const hp = p.slice(0, 3), hq = p.slice(3, 7), yq = yawQ(facing(hq));
   const holding = held === true || held === -1, kind = isMe ? tool : held;
-  const look = looks[isMe ? color : p[22]] || looks[0];
+  const monster = monsterFor(isMe ? myKey() : p.id), dev = isMe ? isDev : p[25] === 1;
+  const look = monster >= 0 ? monsterLooks[monster] : looks[isMe ? color : p[22]] || looks[0];
   // your own body sits a little back and down so it doesn't block your view
   const body = isMe ? V.add(hp, Q.rot(yq, [0, -.24, .1])) : hp;
   if (!isMe) {
     const headM = M.trs(hp, hq);
-    items.push([look.head, headM], [hatMeshes[p[23]] || hatMeshes[0], headM]);
-    face(items, headM, look, Math.max(0, Math.min(1, p[24] || 0)), phase);
+    const open = Math.max(0, Math.min(1, p[24] || 0));
+    if (monster >= 0) items.push([look.head, headM]);
+    else if (dev) {
+      const skin = devHeads[devFrame()];
+      items.push([skin.head, headM]); face(items, headM, skin, open, phase); devExtras(items, hp, hq);
+    } else {
+      items.push([look.head, headM], [hatMeshes[p[23]] || hatMeshes[0], headM]);
+      face(items, headM, look, open, phase);
+    }
     // the neck runs from the chest to the middle of the head, so it can't come apart
     limb(items, look.limb, V.add(body, Q.rot(yq, [0, -.2, 0])), hp, .075);
   }
@@ -566,7 +588,7 @@ function monkey(items, p, held, isMe, phase = 0) {
     limb(items, look.limb, shoulder, elbow, .058); limb(items, look.limb, elbow, h, .046);
     items.push([look.joint, M.trs(shoulder, I, [.065, .065, .065])], [look.joint, M.trs(elbow, I, [.052, .052, .052])]);
     items.push([look.hand, M.trs(h, q)]);
-    if (side === 1 && !holding) items.push([toolMeshes[kind] || toolMeshes[0], M.trs(h, q)]);
+    if (side === 1 && !holding && monster < 0 && !(isMe ? inMode() : zoneAt(hp[0]))) items.push([toolMeshes[kind] || toolMeshes[0], M.trs(h, q)]);
   });
   if (holding) items.push([isMe ? logFor(hands[1].value) : logMesh, M.trs(p.slice(14, 17))]);
 }
@@ -592,15 +614,16 @@ function scene() {
   for (const e of effects) items.push([e.mesh, M.trs(e.p, Q.axis(0, 1, 0, e.life * 9))]);
   for (const [id, o] of others) {
     o.show = o.show.map((v, i) => i > 20 ? o.p[i] : v + (o.p[i] - v) * .35); // smooth movement
+    o.show.id = id;
     monkey(items, o.show, o.p[21], false, id * 977);
   }
-  const mine = [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q];
+  const myPose = [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q];
   const shared = items.slice(); // everything except your own first-person body
-  monkey(items, mine, !!hands[1].held, true);
+  monkey(items, myPose, !!hands[1].held, true);
   if (hands[0].held) items.push([logFor(hands[0].value), M.trs(hands[0].p)]);
   items.push([bagMesh, M.trs(bagPos(), I, [1 + bag.length * .04, 1 + bag.length * .03, 1 + bag.length * .04])]);
   TOOLS.forEach((_, i) => items.push([toolMeshes[i], M.trs(V.add(itemPos(i), [0, -.15, 0]), Q.axis(1, 0, 0, Math.PI / 2), [1.3, 1.3, 1.3])]));
-  items.push([arrowMesh, M.trs(V.add(hands[0].p, [0, .22, 0]), yawQ(Math.atan2(head.p[0], head.p[2])))]); // points to camp
+  if (!inMode()) items.push([arrowMesh, M.trs(V.add(hands[0].p, [0, .22, 0]), yawQ(Math.atan2(head.p[0], head.p[2])))]); // points to camp
   const east = yawQ(Math.PI / 2);
   HATS.forEach((_, i) => {
     const [x, , z] = hatPos(i), at = [x, .9, z], turn = yawQ(Math.PI / 2);
@@ -623,11 +646,14 @@ function scene() {
   let mirror = null;
   if (head.p[2] < MIRROR_Z && Math.hypot(head.p[0] + 11.6, head.p[2]) < 16) { // in the mirror you see your own head too
     const reflected = shared.slice();
-    monkey(reflected, [...mine, hands[1].held ? -1 : tool, color, hat, mouth], hands[1].held ? -1 : tool, false);
+    const self = [...myPose, hands[1].held ? -1 : tool, color, hat, mouth, isDev ? 1 : 0];
+    self.id = myKey();
+    monkey(reflected, self, hands[1].held ? -1 : tool, false);
     if (hands[0].held) reflected.push([logFor(hands[0].value), M.trs(hands[0].p)]);
     reflected.push([bagMesh, M.trs(bagPos())]);
     mirror = { pane, z: MIRROR_Z, items: reflected };
   }
+  modeScene(items, labels);
   return [items, labels, mirror];
 }
 
@@ -715,7 +741,7 @@ const keys = {}; let pitch = -.1, swing = 0, dragged = 0;
 addEventListener('keydown', e => {
   if (e.target === nameEl) return;
   keys[e.code] = true;
-  if (e.code === 'KeyE' && !e.repeat) { const h = hands[0]; if (h.held) release(h); else if (!shop([head.p[0], .9, head.p[2]], 1.6)) grab(h); }
+  if (e.code === 'KeyE' && !e.repeat) { const h = hands[0]; if (press([head.p[0], 1, head.p[2]], 1.7)) return; if (h.held) release(h); else if (!shop([head.p[0], .9, head.p[2]], 1.6)) grab(h); }
 });
 addEventListener('keyup', e => keys[e.code] = false);
 canvas.onpointerdown = () => { dragged = 0; audio = audio || new AudioContext(); };
@@ -749,4 +775,4 @@ function flatFrame(t) {
   R.draw(M.mul(M.perspective(1.25, w / h, .05, 200), inv), ...scene());
 }
 head.local = [0, 1.3, 0]; head.localQ = I;
-requestAnimationFrame(flatFrame);
+addEventListener('load', () => requestAnimationFrame(flatFrame)); // after mode.js has loaded

@@ -54,3 +54,67 @@
   World.MAP = MAP;
   if (typeof module !== 'undefined') module.exports = World; else root.World = World;
 })(this);
+
+// ---------- Monster Tag rules (server, and browser when offline) ----------
+(function (root) {
+  const VOTE_MS = 30000, PLAY_MS = 120000, HEAD_START = 5000;
+  class MonsterGame {
+    constructor(emit) { this.emit = emit; this.members = new Map(); this.phase = 'idle'; this.ends = 0; this.map = 0; this.result = ''; }
+    state() {
+      const now = Date.now();
+      return { t: 'game', phase: this.phase, left: Math.max(0, this.ends - now), freeze: Math.max(0, (this.freezeUntil || 0) - now), map: this.map, result: this.result,
+        members: [...this.members].map(([id, m]) => [id, m.monster, m.vote, m.it ? 1 : 0, m.playing ? 1 : 0]) };
+    }
+    changed() { this.emit(this.state()); }
+    join(id) {
+      if (this.members.has(id)) return;
+      this.members.set(id, { monster: 0, vote: -1, it: false, playing: false });
+      if (this.phase === 'idle') this.startVote();
+      this.changed();
+    }
+    leave(id) {
+      if (!this.members.delete(id)) return;
+      if (!this.members.size) { this.phase = 'idle'; this.result = ''; }
+      else if (this.phase === 'play') this.check();
+      this.changed();
+    }
+    pick(id, monster) { const m = this.members.get(id); if (m && monster >= 0 && monster < 4) { m.monster = monster | 0; this.changed(); } }
+    vote(id, map) { const m = this.members.get(id); if (m && this.phase === 'vote' && map >= 0 && map < 3) { m.vote = map | 0; this.changed(); } }
+    startVote() {
+      this.phase = 'vote'; this.ends = Date.now() + VOTE_MS;
+      for (const m of this.members.values()) { m.vote = -1; m.it = m.playing = false; }
+    }
+    startPlay() {
+      const counts = [0, 0, 0];
+      for (const m of this.members.values()) if (m.vote >= 0) counts[m.vote]++;
+      const best = [0, 1, 2].filter(i => counts[i] === Math.max(...counts));
+      this.map = best[Math.floor(Math.random() * best.length)];
+      this.phase = 'play'; this.result = ''; this.ends = Date.now() + PLAY_MS; this.freezeUntil = Date.now() + HEAD_START;
+      const all = [...this.members.values()];
+      all.forEach(m => { m.playing = true; m.it = false; });
+      if (all.length > 1) all[Math.floor(Math.random() * all.length)].it = true; // alone: a robot monster chases you
+    }
+    tag(by, target) {
+      const a = this.members.get(by), b = this.members.get(target);
+      if (this.phase !== 'play' || Date.now() < this.freezeUntil || !a || !a.it || !b || !b.playing || b.it) return;
+      b.it = true; this.check(); this.changed();
+    }
+    caughtByRobot(id) {
+      if (this.phase === 'play' && this.members.size && [...this.members.values()].filter(m => m.playing).length === 1 && this.members.get(id)?.playing)
+        { this.finish('The monster caught you!'); this.changed(); }
+    }
+    check() {
+      const playing = [...this.members.values()].filter(m => m.playing);
+      if (!playing.length) return this.finish('');
+      if (playing.every(m => m.it)) return this.finish('Monsters win!');
+      if (playing.length > 1 && !playing.some(m => m.it)) playing[Math.floor(Math.random() * playing.length)].it = true;
+    }
+    finish(result) { this.result = result; this.startVote(); }
+    tick() {
+      if (this.phase === 'idle' || Date.now() < this.ends) return;
+      if (this.phase === 'vote') this.startPlay(); else this.finish('Survivors win!');
+      this.changed();
+    }
+  }
+  if (typeof module !== 'undefined') module.exports.MonsterGame = MonsterGame; else root.MonsterGame = MonsterGame;
+})(this);
