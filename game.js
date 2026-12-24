@@ -4,6 +4,8 @@ const I = [0, 0, 0, 1], yawQ = a => Q.axis(0, 1, 0, a);
 const BROWN = [.45, .27, .14], TAN = [.93, .76, .55], BARK = [.55, .34, .18], WOOD = [.9, .7, .42], DARK = [.12, .08, .06];
 const LEAF = [[.25, .68, .25], [.4, .78, .22], [.13, .52, .3]];
 const SHIRTS = [[.85, .16, .14], [.16, .42, .85], [.95, .6, .1], [.55, .25, .7], [.1, .6, .55]];
+// Gorilla movement tuning: monkey eye height, arm stretch, jump strength, top speed
+const EYE = 1.05, ARMS = 1.35, JUMP = 1.35, TOP_SPEED = 8;
 const SHREDDER = { x: 0, z: -5 }, BAG_MAX = 10, COINS_PER_LOG = 5, EDGE = 30;
 
 // ---------- meshes ----------
@@ -187,8 +189,8 @@ function locomote(dt, local) {
   if (moves.length) {
     me.pos = V.add(me.pos, V.mul(moves.reduce(V.add), 1 / moves.length));
     me.history.push(V.mul(V.sub(me.pos, start), 1 / dt)); if (me.history.length > 8) me.history.shift();
-    let v = V.mul(me.history.reduce(V.add), 1.15 / me.history.length);
-    const speed = V.len(v); if (speed > 7) v = V.mul(v, 7 / speed);
+    let v = V.mul(me.history.reduce(V.add), JUMP / me.history.length);
+    const speed = V.len(v); if (speed > TOP_SPEED) v = V.mul(v, TOP_SPEED / speed);
     me.vel = v;
   } else me.history = [];
   // body
@@ -311,21 +313,22 @@ function step(dt, local) {
 }
 
 // ---------- VR ----------
-let session = null, refSpace = null, lastT = 0, turned = false;
+let session = null, refSpace = null, lastT = 0, turned = false, lift = null;
 function xrFrame(t, frame) {
   session.requestAnimationFrame(xrFrame);
   const dt = Math.min(.05, Math.max(.001, (t - lastT) / 1000)); lastT = t;
   const viewer = frame.getViewerPose(refSpace);
   if (!viewer) return;
   const vp = viewer.transform.position, vo = viewer.transform.orientation;
-  head.local = [vp.x, vp.y, vp.z]; head.localQ = [vo.x, vo.y, vo.z, vo.w];
+  if (lift === null && vp.y > .3) lift = EYE - vp.y; // shrink you to monkey height
+  head.local = [vp.x, vp.y + (lift || 0), vp.z]; head.localQ = [vo.x, vo.y, vo.z, vo.w];
   const local = [null, null], pads = [null, null];
   for (const src of session.inputSources) {
     const i = src.handedness === 'left' ? 0 : src.handedness === 'right' ? 1 : -1;
     const pose = i >= 0 && src.gripSpace && frame.getPose(src.gripSpace, refSpace);
     if (!pose) continue;
     const p = pose.transform.position, o = pose.transform.orientation;
-    local[i] = { p: [p.x, p.y, p.z], q: [o.x, o.y, o.z, o.w] }; pads[i] = src.gamepad;
+    local[i] = { p: V.add(head.local, V.mul([p.x - vp.x, p.y - vp.y, p.z - vp.z], ARMS)), q: [o.x, o.y, o.z, o.w] }; pads[i] = src.gamepad;
   }
   // right stick: snap turn around your head
   const x = pads[1]?.axes[2] || 0;
@@ -359,7 +362,7 @@ function xrFrame(t, frame) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
   gl.clearColor(.55, .82, .98, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   const [items, labels] = scene();
-  const rigInv = M.mul(M.trs([0, 0, 0], yawQ(-me.yaw)), M.trs(V.mul(me.pos, -1)));
+  const rigInv = M.mul(M.trs([0, 0, 0], yawQ(-me.yaw)), M.trs(V.mul(V.add(me.pos, [0, lift || 0, 0]), -1)));
   for (const view of viewer.views) {
     const r = layer.getViewport(view); gl.viewport(r.x, r.y, r.width, r.height);
     R.draw(M.mul(view.projectionMatrix, M.mul(view.transform.inverse.matrix, rigInv)), items, labels);
@@ -373,7 +376,7 @@ vrBtn.onclick = async () => {
   session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
   refSpace = await session.requestReferenceSpace('local-floor');
   session.onend = () => { session = null; gl.bindFramebuffer(gl.FRAMEBUFFER, null); requestAnimationFrame(flatFrame); };
-  lastT = performance.now(); session.requestAnimationFrame(xrFrame);
+  lift = null; lastT = performance.now(); session.requestAnimationFrame(xrFrame);
 };
 
 // ---------- keyboard and mouse preview ----------
