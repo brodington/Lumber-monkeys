@@ -1,9 +1,14 @@
 // Run with: node server.js   (no npm install needed)
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
-const World = require('./world.js');
+const World = require('./world.js'), { MonsterGame } = World;
+const DEV_CODE = (process.env.DEV_CODE || '').trim().toUpperCase(); // secret, set on your host
 const PORT = process.env.PORT || 3000;
-const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js' };
-const rooms = new Map();
+const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js', '/mode.js': 'mode.js' };
+const rooms = new Map(), boards = new Map(); // leaderboards last until the server restarts
+function sendBoard(room) {
+  const rows = [...room.board].map(([name, xp]) => ({ name, xp })).sort((a, b) => b.xp - a.xp).slice(0, 6);
+  room.players.forEach(p => send(p, { t: 'board', rows }));
+}
 
 const server = http.createServer((req, res) => {
   const file = FILES[req.url.split('?')[0]];
@@ -24,23 +29,48 @@ const send = (p, msg) => { if (!p.socket.destroyed) p.socket.write(frame(Buffer.
 function getRoom(code) {
   let room = rooms.get(code);
   if (!room) {
-    room = { players: new Map(), nextId: 1 };
+    if (!boards.has(code) && boards.size < 500) boards.set(code, new Map());
+    room = { players: new Map(), nextId: 1, board: boards.get(code) || new Map() };
     room.world = new World(msg => room.players.forEach(p => send(p, msg)));
+    room.game = new MonsterGame(msg => room.players.forEach(p => send(p, msg)));
     rooms.set(code, room);
   }
   return room;
 }
 
 function onMessage(room, me, m) {
-  if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 22 && m.p.every(Number.isFinite)) {
+  if (m.t === 'me' && typeof m.name === 'string' && Number.isFinite(m.xp)) {
+    const name = m.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 14);
+    if (name && (room.board.has(name) || room.board.size < 200)) {
+      if (me.name && me.name !== name) room.board.delete(me.name); // renamed
+      me.name = name;
+      room.board.set(name, Math.max(room.board.get(name) || 0, Math.min(1e7, Math.floor(m.xp))));
+      sendBoard(room);
+    }
+  } else if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 26 && m.p.every(Number.isFinite)) {
+    m.p[25] = me.dev ? 1 : 0; // only the server decides who is the developer
+    me.pose = m.p;
     room.players.forEach(p => { if (p !== me) send(p, { t: 'pose', id: me.id, p: m.p }); });
+  } else if (m.t === 'dev' && typeof m.code === 'string') {
+    if (Date.now() - (me.lastTry || 0) < 2000) return;
+    me.lastTry = Date.now();
+    me.dev = !!DEV_CODE && m.code.trim().toUpperCase() === DEV_CODE;
+    send(me, { t: 'dev', ok: me.dev });
+  } else if (m.t === 'mode') { if (m.join) room.game.join(me.id); else room.game.leave(me.id);
+  } else if (m.t === 'pick' && Number.isInteger(m.monster)) { room.game.pick(me.id, m.monster);
+  } else if (m.t === 'vote' && Number.isInteger(m.map)) { room.game.vote(me.id, m.map);
+  } else if (m.t === 'robot') { room.game.caughtByRobot(me.id);
+  } else if (m.t === 'tag' && Number.isInteger(m.id)) {
+    const other = room.players.get(m.id);
+    if (other?.pose && me.pose && Math.hypot(other.pose[0] - me.pose[0], other.pose[1] - me.pose[1], other.pose[2] - me.pose[2]) < 2.5) room.game.tag(me.id, m.id);
   } else if (m.t === 'hit' && Number.isInteger(m.id)) {
     if (Date.now() - me.lastHit < 250) return;
     me.lastHit = Date.now(); room.world.hit(m.id, m.d);
   } else if (m.t === 'take' && Number.isInteger(m.id)) {
     if (room.world.take(m.id) && ++me.held) send(me, { t: 'got', id: m.id });
   } else if (m.t === 'drop' && Number.isFinite(m.x) && Number.isFinite(m.z) && me.held > 0) {
-    me.held--; room.world.addLog(Math.max(-29, Math.min(29, m.x)), Math.max(-29, Math.min(29, m.z)), 0);
+    me.held--; const clamp = v => Math.max(-110, Math.min(110, v));
+    room.world.addLog(clamp(m.x), clamp(m.z), 0, [15, -15, -25].includes(m.v) ? m.v : 5);
   }
 }
 
@@ -55,14 +85,16 @@ server.on('upgrade', (req, socket) => {
   const me = { id: room.nextId++, socket, lastHit: 0, held: 0 };
   room.players.set(me.id, me);
   send(me, { t: 'welcome', id: me.id, ...room.world.snapshot() });
+  send(me, room.game.state());
   let buf = Buffer.alloc(0);
   socket.on('data', d => {
     buf = Buffer.concat([buf, d]);
     while (buf.length >= 2) {
       const op = buf[0] & 15, masked = buf[1] & 128;
       let len = buf[1] & 127, at = 2;
+      if (len === 127) return socket.destroy(); // huge frames are never valid here
       if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; }
-      if (!masked || len === 127 || len > 4096) return socket.destroy();
+      if (!masked || len > 4096) return socket.destroy();
       if (buf.length < at + 4 + len) return;
       const mask = buf.subarray(at, at + 4), body = Buffer.from(buf.subarray(at + 4, at + 4 + len));
       for (let i = 0; i < body.length; i++) body[i] ^= mask[i % 4];
@@ -75,10 +107,12 @@ server.on('upgrade', (req, socket) => {
   socket.on('error', () => socket.destroy());
   socket.on('close', () => {
     room.players.delete(me.id);
+    room.game.leave(me.id);
     room.players.forEach(p => send(p, { t: 'left', id: me.id }));
     if (!room.players.size) rooms.delete(code);
   });
 });
 
 setInterval(() => rooms.forEach(r => r.world.tick()), 1000);
+setInterval(() => rooms.forEach(r => r.game.tick()), 500);
 server.listen(PORT, () => console.log('Lumber Monkeys running on http://localhost:' + PORT));
