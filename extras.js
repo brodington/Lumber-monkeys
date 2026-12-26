@@ -70,22 +70,56 @@ function touchBoard(h) {
 
 // ---------- the Dark Forest beast ----------
 let beast = { x: 0, z: World.MAP.darkZ - 10, c: 0 }, beastShow = null, scare = null, slam = null;
-const beastBody = R.mesh((() => {
-  const fur = [.11, .07, .13], g = new Geo();
-  g.ball(fur, [0, 1.5, 0], .75, .95, .55, 12).ball(fur, [0, 2.15, -.05], .85, .55, .55, 12);
-  for (const s of [-1, 1]) g.cyl(fur, [s * .38, 0, 0], .24, .3, 1, 9).ball(fur, [s * .38, .08, -.1], .3, .16, .38);
-  for (let i = 0; i < 26; i++) g.cyl(fur, [Math.sin(i * 2.4) * .7, 1.2 + (i % 7) * .2, Math.cos(i * 2.4) * .45], .12, 0, .35, 5, Q.axis(Math.cos(i), 0, Math.sin(i), 2.2));
+const HIDE = [.26, .2, .38], SHAG = [.36, .27, .52], BONE = [.84, .8, .68];
+// fur spikes over the surface of an ellipsoid
+function shag(g, c, rx, ry, rz, n, size) {
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (i + .5) / n * 2, a = i * 2.39996, k = Math.sqrt(1 - y * y), d = [Math.cos(a) * k, y, Math.sin(a) * k];
+    const droop = V.norm([d[0], d[1] - .8, d[2]]), axis = V.cross([0, 1, 0], droop);
+    g.cyl(i % 3 ? HIDE : SHAG, [c[0] + d[0] * rx * .9, c[1] + d[1] * ry * .9, c[2] + d[2] * rz * .9], size, 0, size * 3, 4,
+      Q.axis(...V.norm(axis), Math.atan2(V.len(axis), droop[1])));
+  }
+}
+const beastBody = R.mesh((() => { // hips at the origin, chest and hump above
+  const g = new Geo();
+  g.ball(HIDE, [0, .1, 0], .55, .45, .45, 14).ball(HIDE, [0, .6, -.05], .62, .6, .48, 14).ball(HIDE, [0, 1.2, -.12], .98, .66, .66, 16).ball(SHAG, [0, 1.55, .22], .8, .6, .6, 14);
+  shag(g, [0, 1.2, -.05], .98, .7, .7, 150, .075); shag(g, [0, .35, 0], .6, .55, .48, 60, .06);
+  for (let i = 0; i < 6; i++) g.cyl(BONE, [0, 2.05 - i * .3, .52 + Math.sin(i * .5) * .2], .09, 0, .42 - i * .03, 6, Q.axis(1, 0, 0, 1 + i * .12));
+  g.mat = 5; // glowing marks
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) g.box([.3, 1, .85], [s * (.16 + i * .11), 1.42 - i * .17, -.75 + i * .045], .05, .24, .03, Q.axis(0, 0, 1, s * (.7 + i * .2)));
+  g.ball([.3, 1, .85], [0, 1.1, -.77], .09, .12, .04);
   return g;
 })());
 const beastFace = R.mesh((() => {
-  const fur = [.15, .09, .17], g = new Geo().ball(fur, [0, 0, 0], .42, .4, .36, 14);
-  for (const s of [-1, 1]) g.ball([1, .15, .1], [s * .15, .09, -.32], .085).ball(DARK, [s * .15, .09, -.4], .024)
-    .cyl([.8, .78, .7], [s * .25, .28, 0], .08, 0, .45, 8, Q.axis(0, 0, 1, -s * .55)).box(DARK, [s * .15, .2, -.34], .2, .05, .05, Q.axis(0, 0, 1, s * .45));
-  g.ball([.3, .02, .05], [0, -.17, -.28], .24, .13, .1);
-  for (let i = 0; i < 6; i++) for (const up of [-1, 1]) g.cyl([1, 1.001, .95], [-.15 + i * .06, -.17 + up * .11, -.36], .028, 0, -up * .09, 5);
+  const g = new Geo().ball(HIDE, [0, .03, .02], .44, .4, .38, 16).ball(SHAG, [0, -.02, -.28], .26, .17, .2, 12).ball(DARK, [0, .05, -.47], .09, .055, .05, 8);
+  shag(g, [0, .04, .1], .46, .42, .36, 70, .05);
+  for (const s of [-1, 1]) {
+    g.box(DARK, [s * .17, .22, -.34], .24, .08, .1, Q.axis(0, 0, 1, s * .42));
+    g.cyl(SHAG, [s * .4, .12, .05], .12, 0, .34, 8, Q.axis(0, 0, 1, -s * 1.25));
+    // antlers
+    g.cyl(BONE, [s * .2, .3, 0], .085, .055, .5, 8, Q.axis(0, 0, 1, -s * .75)).cyl(BONE, [s * .54, .66, 0], .055, 0, .45, 7, Q.axis(0, 0, 1, -s * .1))
+      .cyl(BONE, [s * .4, .52, 0], .045, 0, .34, 6, Q.axis(0, 0, 1, s * .35)).cyl(BONE, [s * .56, .84, 0], .035, 0, .26, 6, Q.axis(0, 0, 1, -s * 1.1));
+  }
+  for (let i = 0; i < 6; i++) g.cyl([1, 1.001, .95], [-.14 + i * .056, -.09, -.42 + Math.abs(i - 2.5) * .02], .026, 0, i % 5 ? -.07 : -.15, 5);
+  g.mat = 5;
+  for (const s of [-1, 1]) g.ball([1, .15, .1], [s * .16, .11, -.33], .085, .065, .05, 12).ball([1, .8, .1], [s * .16, .11, -.372], .026, .05, .012, 8);
   return g;
 })());
-const beastArm = R.mesh(new Geo().cyl([.11, .07, .13], [0, 0, 0], 1, .8, 1, 9));
+const beastJaw = R.mesh((() => {
+  const g = new Geo().ball(HIDE, [0, -.05, -.2], .27, .09, .26, 12).ball([.55, .08, .22], [0, .02, -.22], .2, .04, .2, 10);
+  for (let i = 0; i < 6; i++) g.cyl([1, 1.001, .95], [-.15 + i * .06, .02, -.4 + Math.abs(i - 2.5) * .025], .024, 0, i % 5 ? .07 : .14, 5);
+  return g;
+})());
+// limbs are one unit long, so they can be stretched between two joints
+const furLimb = (r0, r1) => { const g = new Geo().cyl(HIDE, [0, 0, 0], r0, r1, 1, 10);
+  for (let i = 0; i < 40; i++) { const a = i * 2.4, y = .08 + i / 44, rr = r0 + (r1 - r0) * y;
+    g.cyl(i % 3 ? HIDE : SHAG, [Math.cos(a) * rr * .85, y, Math.sin(a) * rr * .85], rr * .34, 0, .22, 4, Q.axis(Math.sin(a), 0, -Math.cos(a), .45)); }
+  return R.mesh(g); };
+const beastArm = furLimb(1.15, 1.35), beastLeg = furLimb(1.3, .9);
+const beastClaw = R.mesh((() => { const g = new Geo().ball(SHAG, [0, 0, 0], .23, .15, .24, 12);
+  for (let i = -2; i <= 1; i++) g.cyl(BONE, [(i + .5) * .11, -.03, -.17], .045, 0, .36, 6, Q.axis(1, 0, 0, -2));
+  return g; })());
+let beastYaw = 0, beastStride = 0, eyeGlow = null, auraMote = null;
 function onCaught(id) {
   if (id !== myKey()) { slam = { id, at: performance.now() }; return; }
   if (scare) return;
@@ -104,20 +138,51 @@ function scareMove() {
   return true;
 }
 function drawBeast(items) {
+  if (head.p[2] > -70 || inVent(me.pos[0]) || inMode()) return;
   const now = performance.now();
   if (!beastShow) beastShow = [beast.x, beast.z];
-  beastShow = [beastShow[0] + (beast.x - beastShow[0]) * .2, beastShow[1] + (beast.z - beastShow[1]) * .2];
+  const before = beastShow;
+  beastShow = [beastShow[0] + (beast.x - beastShow[0]) * .12, beastShow[1] + (beast.z - beastShow[1]) * .12];
   const lifting = slam && now - slam.at < 2800 && others.get(slam.id);
-  const look = lifting ? others.get(slam.id).show : head.p;
-  const [x, z] = beastShow, q = yawQ(Math.atan2(x - look[0], z - look[2])), at = v => V.add([x, 0, z], Q.rot(q, v));
-  const bob = beast.c ? Math.abs(Math.sin(now / 140)) * .15 : Math.sin(now / 600) * .04;
-  items.push([beastBody, M.trs([x, bob, z], q)], [beastFace, M.trs(at([0, 2.75 + bob, -.2]), q, [1.15, 1.15, 1.15])]);
+  const [x, z] = beastShow, dx = x - before[0], dz = z - before[1], moved = Math.hypot(dx, dz);
+  // face where it's walking, or whoever it has hold of
+  const want = lifting ? Math.atan2(x - lifting.show[0], z - lifting.show[2]) : scare ? Math.atan2(x - head.p[0], z - head.p[2]) : moved > .002 ? Math.atan2(-dx, -dz) : beastYaw;
+  beastYaw += Math.atan2(Math.sin(want - beastYaw), Math.cos(want - beastYaw)) * .1;
+  beastStride += Math.min(moved, .12) * 3.4;
+  const q = yawQ(beastYaw), at = v => V.add([x, 0, z], Q.rot(q, v)), t = now / 1000;
+  const walk = Math.min(1, moved * 60), chase = beast.c ? 1 : 0;
+  const bob = Math.abs(Math.sin(beastStride)) * .12 * walk + Math.sin(t * 1.6) * .025;
+  const lean = Q.mul(q, Q.axis(1, 0, 0, -(chase ? .42 : .16))), hips = at([0, 1.25 + bob, 0]);
+  const chest = v => V.add(hips, Q.rot(lean, v)), breathe = 1 + Math.sin(t * 2.2) * .02;
+  items.push([beastBody, M.trs(hips, lean, [breathe, 1, breathe])]);
+  const neck = chest([0, 1.78, -.55]);
+  const look = Q.mul(q, Q.axis(0, 1, 0, !walk && !chase ? Math.sin(t * .9) * .7 : 0)); // sniffing around
+  items.push([beastFace, M.trs(neck, look, [1.2, 1.2, 1.2])]);
+  items.push([beastJaw, M.trs(V.add(neck, Q.rot(look, [0, -.2, 0])), Q.mul(look, Q.axis(1, 0, 0, -(chase || lifting ? .45 + Math.sin(t * 9) * .15 : .08))), [1.2, 1.2, 1.2])]);
   for (const s of [-1, 1]) {
-    const shoulder = at([s * .75, 2.2 + bob, 0]);
-    const hand = lifting ? V.add([look[0], look[1] - .25, look[2]], Q.rot(q, [s * .22, 0, 0])) : at([s * 1.05, .7 + Math.sin(now / 200 + s) * (beast.c ? .35 : .05), -.5]);
-    const elbow = V.add(V.mul(V.add(shoulder, hand), .5), Q.rot(q, [s * .3, .1, .1]));
-    limb(items, beastArm, shoulder, elbow, .2); limb(items, beastArm, elbow, hand, .15);
-    items.push([beastFace, M.trs(hand, q, [.35, .3, .35])]);
+    const swing = Math.sin(beastStride + (s > 0 ? Math.PI : 0)), up = Math.max(0, Math.cos(beastStride + (s > 0 ? Math.PI : 0))) * walk;
+    // legs with backward knees
+    const hip = at([s * .34, 1.2 + bob, .05]), foot = at([s * .46, .1 + up * .3, -swing * .5 * walk]);
+    const knee = V.add(V.mul(V.add(hip, foot), .5), Q.rot(q, [s * .08, .05, -.32]));
+    limb(items, beastLeg, hip, knee, .24); limb(items, beastLeg, knee, foot, .17);
+    items.push([beastClaw, M.trs(foot, q, [1.15, .9, 1.25])]);
+    // long arms that nearly drag on the ground
+    const shoulder = chest([s * .92, 1.45, -.1]);
+    let hand = at([s * 1.2, .45 + Math.sin(t * 1.3 + s) * .05 + Math.max(0, swing) * .3 * walk, -.35 + swing * .55 * walk]);
+    if (chase && !lifting) hand = at([s * 1.05, 1.5 + Math.sin(t * 7 + s * 2) * .35, -1.15 + Math.sin(t * 7 + s) * .2]); // reaching for you
+    if (lifting) hand = V.add([lifting.show[0], lifting.show[1] - .25, lifting.show[2]], Q.rot(q, [s * .22, 0, 0]));
+    const elbow = V.add(V.mul(V.add(shoulder, hand), .5), Q.rot(q, [s * .34, .05, .22]));
+    limb(items, beastArm, shoulder, elbow, .19); limb(items, beastArm, elbow, hand, .15);
+    items.push([beastClaw, M.trs(hand, q, [1.2, 1.2, 1.2])]);
+  }
+  eyeGlow ||= halo([1, .3, .08]); auraMote ||= mote([.3, 1.001, .85]);
+  for (const s of [-1, 1]) {
+    const eye = V.add(neck, Q.rot(look, [s * .19, .13, -.48]));
+    items.push([eyeGlow, facingYou(eye, chase ? .3 : .2)]);
+  }
+  for (let i = 0; i < 14; i++) { // drifting sparks around it
+    const k = (t * .25 + i / 14) % 1, a = i * 2.4 + t * .4, size = .03 * (1 - k);
+    items.push([auraMote, M.trs([x + Math.cos(a) * 1.3, .2 + k * 3, z + Math.sin(a) * 1.3], undefined, [size, size, size])]);
   }
   if (scare && scare.t < 2.5) { // jump scare: the face fills your view
     const shake = () => (Math.random() - .5) * .04, grow = Math.min(1, scare.t * 6);

@@ -139,8 +139,8 @@ class Renderer {
          if(mat>7.5){ // water
            vec2 a=wp.xz*1.3+vec2(time*.35,time*.22), b=wp.xz*3.1-vec2(time*.3,-time*.4);
            float n=noise(vec3(a,0.))*.6+noise(vec3(b,1.))*.4;
-           vec3 c=mix(col*.75, mix(sky,zenith,.5), .25+.5*(1.-max(V.y,0.)))+vec3(.5)*smoothstep(.68,.8,n);
-           gl_FragColor=vec4(mix(c*(.45+.55*ambUp+.3*sunCol),sky,fog),1.); return; }
+           vec3 c=mix(col*.75, mix(sky,zenith,.5), .25+.5*(1.-abs(V.y)))+vec3(.5)*smoothstep(.68,.8,n);
+           gl_FragColor=vec4(mix(c*(.45+.55*ambUp+.3*sunCol),sky,fog),.58+.25*(1.-abs(V.y))); return; }
          float d; vec3 tint=vec3(1.);
          // each octave is turned a different way, so the noise doesn't line up into squares
          mat3 turn=mat3(.00,.80,.60, -.80,.36,-.48, -.60,-.48,.64);

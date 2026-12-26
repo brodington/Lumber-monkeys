@@ -73,8 +73,16 @@ function onMessage(room, me, m) {
   } else if (m.t === 'hold' && Number.isInteger(m.id)) {
     const other = room.players.get(m.id);
     if (!other) return;
-    if (!m.on) { if (other.heldBy === me.id) { other.heldBy = 0; send(other, { t: 'held', by: 0 }); } }
-    else if (room.game.canHunt(me.id, m.id)) { other.heldBy = me.id; send(other, { t: 'held', by: me.id, hand: m.hand ? 1 : 0 }); }
+    let neck = -1;
+    if (!m.on) {
+      if (other.heldBy !== me.id) return;
+      other.heldBy = 0; send(other, { t: 'held', by: 0 });
+    } else {
+      if (!room.game.canHunt(me.id, m.id)) return;
+      other.heldBy = me.id; neck = m.neck === 0 || m.neck === 1 ? m.neck : -1;
+      send(other, { t: 'held', by: me.id, hand: m.hand ? 1 : 0 });
+    }
+    room.players.forEach(p => { if (p !== me) send(p, { t: 'stretch', id: m.id, by: me.id, neck }); });
   } else if (m.t === 'mode') { if (m.join) room.game.join(me.id); else room.game.leave(me.id);
   } else if (m.t === 'pick' && Number.isInteger(m.monster)) { room.game.pick(me.id, m.monster);
   } else if (m.t === 'vote' && Number.isInteger(m.map)) { room.game.vote(me.id, m.map);

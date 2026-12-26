@@ -236,6 +236,36 @@ const inMode = () => zoneAt(me.pos[0]);
 // which monster a player looks like right now (-1 = normal monkey)
 const bigMe = () => monsterFor(myKey()) >= 0;
 let heldBy = null, splats = [];
+// which hand carries the victim, and which one (if any) is stretching their neck
+function holdInfo(id) {
+  const on = [0, 1].filter(i => hands[i].victim && hands[i].victim.id === id);
+  if (on.length < 2) return { carry: on.length ? on[0] : -1, neck: -1 };
+  const heads = on.filter(i => hands[i].victim.part === 'head');
+  if (!heads.length) return { carry: on[0], neck: -1 };
+  const neck = heads.sort((a, b) => hands[b].p[1] - hands[a].p[1])[0]; // two hands on the head: the higher one pulls
+  return { carry: 1 - neck, neck };
+}
+function shareHold() {
+  const id = (hands[0].victim || hands[1].victim)?.id, info = id === undefined ? null : holdInfo(id);
+  const now = info ? `${id},${info.carry},${info.neck}` : '';
+  if (now === holdSent) return;
+  const old = holdSent.split(',')[0];
+  holdSent = now;
+  stretches.clear(); // the monster's own view; everyone else hears it from the server
+  if (info && info.neck >= 0) stretches.set(id, { by: null, neck: info.neck });
+  if (dummies.length) return;
+  if (old && old !== String(id)) send({ t: 'hold', id: +old, on: 0 });
+  if (info) send({ t: 'hold', id, on: 1, hand: info.carry, neck: info.neck });
+}
+// where a stretched head should be drawn
+function stretchedHead(id, hp) {
+  const s = stretches.get(id);
+  if (!s) return hp;
+  const at = s.by === null || s.by === myKey() ? hands[s.neck].p : others.get(s.by)?.show.slice(s.neck ? 14 : 7, s.neck ? 17 : 10);
+  if (!at) return hp;
+  const d = V.sub(at, hp), l = V.len(d);
+  return l > 1.3 ? V.add(hp, V.mul(d, 1.3 / l)) : at.slice();
+}
 const monsterFor = id => { const m = memberOf(id); return m && (game.phase === 'vote' || m[3]) ? m[1] : -1; };
 
 function teleport(x, z) {
@@ -255,7 +285,7 @@ function sendMode(m) {
 function onGame(state) {
   if (state.t === 'pop') return onPop(state);
   if (state.phase === 'play' && game.phase !== 'play') { pieces = []; splats = []; } // old bodies are cleared when a new round starts
-  if (state.phase !== 'play') heldBy = null;
+  if (state.phase !== 'play') { heldBy = null; stretches.clear(); holdSent = ''; }
   game = state; gameAt = performance.now();
   const m = mine();
   if (!m) return;
@@ -322,28 +352,31 @@ function modeUpdate(dt) {
   if (alone && m[3]) runDummies(dt);
   // you're the monster: GRIP to grab and hold. Grab with both hands and pull apart to tear.
   hands.forEach((h, i) => {
-    if (!h.grip || !hunting()) return letGo(h, i);
+    if (!h.grip || !hunting()) return letGo(h);
     if (h.piece) { h.piece.p = h.p.slice(); h.piece.v = [0, 0, 0]; return; }
     if (h.victim) return;
     for (const s of survivors()) {
       const part = V.len(V.sub(h.p, s.p.slice(0, 3))) < .34 ? 'head' : V.len(V.sub(h.p, [s.p[0], s.p[1] - .25, s.p[2]])) < .5 ? 'body' : null;
       if (!part) continue;
       h.victim = { id: s.id, part }; beep(200, .1);
-      if (!hands[1 - i].victim) send({ t: 'hold', id: s.id, hand: i, on: 1 });
       return;
     }
     h.piece = pieces.find(b => b.mesh && V.len(V.sub(h.p, b.p)) < .35) || null; // pick up what's left
   });
   const [a, b] = hands;
   if (a.victim && b.victim && a.victim.id === b.victim.id) {
-    const apart = V.len(V.sub(a.p, b.p));
+    const apart = V.len(V.sub(a.p, b.p)), neck = a.victim.part === 'head' || b.victim.part === 'head';
     a.victim.start ??= apart;
-    if (apart - a.victim.start > .35) {
+    const pulled = apart - a.victim.start, notch = Math.floor(pulled / .1);
+    if (notch > (a.victim.notch || 0)) beep(160 + notch * 70, .09, 'triangle', .2); // boing, higher as it stretches
+    a.victim.notch = Math.max(notch, a.victim.notch || 0);
+    if (pulled > (neck ? .65 : .35)) {
       const s = survivors().find(s => s.id === a.victim.id);
-      if (s) pop(s, a.victim.part === 'head' || b.victim.part === 'head' ? 'head' : 'body');
+      if (s) pop(s, neck ? 'head' : 'body');
       a.victim = b.victim = null;
     }
-  } else if (a.victim) delete a.victim.start;
+  } else { if (a.victim) delete a.victim.start; if (b.victim) delete b.victim.start; }
+  shareHold();
   // playing alone: a robot monster chases you
   if (alone && !m[3]) {
     const a = ARENAS[game.map];
@@ -356,12 +389,11 @@ function modeUpdate(dt) {
 }
 
 // ---------- popping monkeys apart (toy style) ----------
-function letGo(h, i) {
+function letGo(h) {
   if (h.piece) h.piece.v = [0, 0, 0];
-  const other = hands[1 - i];
-  if (h.victim && !dummies.length) // still held if the other hand has them too
-    send(other.victim && other.victim.id === h.victim.id ? { t: 'hold', id: h.victim.id, hand: 1 - i, on: 1 } : { t: 'hold', id: h.victim.id, hand: i, on: 0 });
+  const had = h.victim;
   h.victim = h.piece = null;
+  if (had) shareHold();
 }
 // while a monster holds you, you dangle from their hand
 function carried() {
@@ -406,6 +438,7 @@ function pop(s, part) {
 }
 const rand = n => (Math.random() - .5) * n;
 function onPop({ id, part }) {
+  stretches.delete(id);
   beep(320, .25, 'square', .25); setTimeout(() => beep(900, .2, 'triangle'), 80);
   const dummy = dummies.find(d => d.id === id), self = id === myKey() && !dummy;
   const p = dummy ? dummy.p : self ? Object.assign([...head.p], { 22: color }) : others.get(id)?.p;
@@ -439,7 +472,7 @@ function runDummies(dt) {
   const a = ARENAS[game.map];
   if (!dummies.length) dummies = [-5, 0, 5].map((x, i) => ({ id: 'dummy' + i, x: a.x + x, z: a.z + 17, turn: i, p: [] }));
   for (const d of dummies) {
-    const by = hands.find(h => h.victim && h.victim.id === d.id);
+    const carry = holdInfo(d.id).carry, by = carry >= 0 ? hands[carry] : null;
     if (by) { d.x = by.p[0]; d.z = by.p[2]; }
     const y = by ? by.p[1] + .25 : .85;
     const dx = d.x - head.p[0], dz = d.z - head.p[2], dist = Math.hypot(dx, dz);
@@ -509,7 +542,14 @@ function modeScene(items, labels) {
   }
   if (robot) {
     const q = yawQ(Math.atan2(robot.p[0] - head.p[0], robot.p[2] - head.p[2]));
-    items.push([monsterLooks[m[1]].head, M.trs(robot.p, q, [2.4, 2.4, 2.4])], [monsterLooks[m[1]].torso, M.trs(robot.p, q, [2.4, 2.4, 2.4])]);
+    const look = monsterLooks[m[1]];
+    items.push([look.head, M.trs(robot.p, q, [2.4, 2.4, 2.4])], [look.torso, M.trs(robot.p, q, [2.4, 2.4, 2.4])]);
+    for (const s of [-1, 1]) { // arms long enough to drag on the ground
+      const at = v => V.add(robot.p, Q.rot(q, v)), shoulder = at([s * .48, -.3, 0]), elbow = at([s * .95, -.55, -.05]);
+      const hand = [at([s * .95, 0, -.45])[0], .12 + Math.max(0, Math.sin(now * 5 + s * 1.6)) * .3, at([s * .95, 0, -.45])[2]];
+      limb(items, look.limb, shoulder, elbow, .12); limb(items, look.limb, elbow, hand, .1);
+      items.push([look.hand, M.trs(hand, q, [2.2, 2.2, 2.2])]);
+    }
   }
   if (game.phase === 'play' && zoneIndex(me.pos) > 0 && m) { // short message in front of you
     const elapsed = 120000 - timeLeft();

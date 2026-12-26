@@ -1,5 +1,10 @@
 const canvas = document.getElementById('c'), statusEl = document.getElementById('status'), vrBtn = document.getElementById('vr');
 const R = new Renderer(canvas), gl = R.gl;
+const UP = [0, 1, 0];
+const stretches = new Map(); // victim id -> the monster hand that has their head
+let holdSent = '';
+const POND = [17, -15], POND_R = 5, POND_DEPTH = 2.6, WATER = -.15; // the swimming pond
+const inPool = (p, extra = 0) => Math.hypot(p[0] - POND[0], p[2] - POND[1]) < POND_R + extra;
 const I = [0, 0, 0, 1], yawQ = a => Q.axis(0, 1, 0, a);
 const BROWN = [.45, .27, .14], TAN = [.93, .76, .55], BARK = [.55, .34, .18], WOOD = [.9, .7, .42], DARK = [.12, .08, .06];
 const FURS = [BROWN, [.16, .14, .15], [.93, .92, .9], [.82, .16, .14], [.95, .52, .1], [.24, .62, .24], [.18, .45, .88], [.95, .45, .7]];
@@ -7,7 +12,7 @@ const SNOW = [.95, .98, 1], ICE = [.62, .85, .95];
 const LEAF = [[.25, .68, .25], [.4, .78, .22], [.13, .52, .3]];
 const SHIRTS = [[.85, .16, .14], [.16, .42, .85], [.95, .6, .1], [.55, .25, .7], [.1, .6, .55]];
 // Gorilla movement tuning: monkey eye height, arm stretch, jump strength, top speed
-const EYE = .78, ARMS = 1.15, JUMP = 1.5, TOP_SPEED = 8;
+const EYE = .78, ARMS = 1.15, MONSTER_ARMS = 1.9, JUMP = 1.5, TOP_SPEED = 8;
 // Bounce: slap a surface faster than SLAP (m/s) and you spring off it
 const SLAP = 2.6, BOUNCE = 1.6;
 const TOOLS = [
@@ -29,10 +34,22 @@ const SHREDDER = { x: 0, z: -5 }, MIRROR_Z = -.4, MAP = World.MAP;
 // ---------- meshes ----------
 function buildForest() {
   const g = new Geo(); let s = 99; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  g.cyl([.45, .76, .28], [0, -1, 0], 175, 175, 1, 64);
+  // the ground, with a hole where the pond is
+  for (let i = 0; i < 72; i++) {
+    const edge = k => {
+      const a = k / 72 * 6.283, dx = Math.cos(a), dz = Math.sin(a), b = POND[0] * dx + POND[1] * dz;
+      const far = -b + Math.sqrt(b * b - POND[0] ** 2 - POND[1] ** 2 + 175 ** 2);
+      return [POND_R, 9, 18, 36, far].map(d => [POND[0] + dx * d, 0, POND[1] + dz * d]);
+    }, a = edge(i), b = edge(i + 1);
+    for (let j = 0; j < 4; j++) {
+      g.tri(a[j], a[j + 1], b[j + 1], [.45, .76, .28], [0, 0, 0], I, [UP, UP, UP]);
+      g.tri(a[j], b[j + 1], b[j], [.45, .76, .28], [0, 0, 0], I, [UP, UP, UP]);
+    }
+  }
   g.cyl([.24, .34, .26], [0, -.5, MAP.darkZ], MAP.dark + 2, MAP.dark + 2, .501, 48);
   for (let i = 0; i < 1100; i++) { // tufts of grass
     const a = r() * 6.283, d = 5.6 + Math.sqrt(r()) * 44, x = Math.cos(a) * d, z = Math.sin(a) * d;
+    if (inPool([x, 0, z], .2)) continue;
     for (let k = -1; k < 2; k++) g.cyl([.36 + r() * .1, .68 + r() * .14, .2], [x + k * .035, 0, z + r() * .05], .018, 0, .1 + r() * .16, 3, Q.axis(r() - .5, 0, k * .7, .45));
   }
   g.cyl([.76, .82, .93], [0, -.5, MAP.frostZ], MAP.frost + 2, MAP.frost + 2, .503, 40);
@@ -40,6 +57,7 @@ function buildForest() {
   g.box([.8, .65, .42], [0, .002, -27], 2, .004, 43); // path to the Frost Forest
   for (let i = 0; i < 600; i++) {
     const a = r() * 6.283, d = 6 + r() * 43, x = Math.cos(a) * d, z = Math.sin(a) * d;
+    if (inPool([x, 0, z], .3)) continue;
     if (i % 3 === 0) { // flowers
       g.cyl([.2, .55, .2], [x, 0, z], .012, .012, .18, 5);
       g.ball([[1, .5, .7], [1, .9, .2], [.95, .95, 1]][(i / 3) % 3], [x, .2, z], .07, .045, .07, 6);
@@ -331,6 +349,7 @@ function onMsg(m) {
   else if (m.t === 'staff') { if (m.mod !== isMod) note = m.mod ? 'You are now a moderator!' : 'Moderator removed'; isMod = m.mod; }
   else if (m.t === 'held') heldBy = m.by ? { by: m.by, hand: m.hand } : null;
   else if (m.t === 'beast') beast = m;
+  else if (m.t === 'stretch') { if (m.neck >= 0) stretches.set(m.id, { by: m.by, neck: m.neck }); else stretches.delete(m.id); }
   else if (m.t === 'caught') onCaught(m.id);
   else if (m.t === 'left') others.delete(m.id);
 }
@@ -356,7 +375,7 @@ function goSolo() {
 }
 function connect() {
   if (ws) { ws.onclose = ws.onmessage = null; ws.close(); }
-  clearInterval(beastTimer); isMod = false; names = new Map(); heldBy = null;
+  clearInterval(beastTimer); isMod = false; names = new Map(); heldBy = null; stretches.clear(); holdSent = '';
   others.clear(); board = [];
   hands.forEach(h => { h.held = h.waiting = null; });
   if (!location.protocol.startsWith('http')) return goSolo();
@@ -433,7 +452,12 @@ function collide(p, rad) {
     n = [[-1, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [0, -1, 0]][i];
     q = V.add(q, V.mul(n, pen[i]));
   }
-  if (q[1] < rad) { q[1] = rad; n = [0, 1, 0]; }
+  const pd = Math.hypot(q[0] - POND[0], q[2] - POND[1]), floor = pd < POND_R - rad * .5 ? -POND_DEPTH : 0;
+  if (floor === 0 && pd < POND_R + .35 && q[1] < -.15) { // the side of the pool
+    const k = (POND_R - rad) / pd;
+    n = [(POND[0] - q[0]) / pd, 0, (POND[1] - q[2]) / pd];
+    q = [POND[0] + (q[0] - POND[0]) * k, q[1], POND[1] + (q[2] - POND[1]) * k];
+  } else if (q[1] < floor + rad) { q[1] = floor + rad; n = [0, 1, 0]; }
   return n ? { p: q, n } : null;
 }
 
@@ -441,7 +465,7 @@ function collide(p, rad) {
 // A hand that touches something sticks there, so moving your arm moves your body.
 function locomote(dt, local) {
   if (frozen()) { me.vel = [0, 0, 0]; me.history = []; return; } // monster's countdown
-  if (scareMove() || carried()) return;
+  if (scareMove() || carried() || swim(dt, local)) return;
   const start = me.pos.slice();
   me.vel[1] -= 9.8 * dt;
   if (!hands.some(h => h.anchor)) me.pos = V.add(me.pos, V.mul(me.vel, dt));
@@ -462,7 +486,7 @@ function locomote(dt, local) {
     if (h.cool > 0) return;
     if (!h.anchor) {
       const hit = collide(want, .06), into = hit ? -V.dot(swingV, hit.n) : 0;
-      if (into > SLAP && me.vel[1] > -1.5) { // never while you're landing // spring away, keeping the direction you were pushing
+      if (into > SLAP * (bigMe() ? 1.6 : 1) && me.vel[1] > -1.5) { // never while you're landing // spring away, keeping the direction you were pushing
         const slide = V.add(swingV, V.mul(hit.n, into));
         let v = V.add(V.mul(hit.n, Math.min(6, into * BOUNCE)), V.mul(slide, -1));
         if (V.len(v) > TOP_SPEED) v = V.mul(V.norm(v), TOP_SPEED);
@@ -490,7 +514,8 @@ function locomote(dt, local) {
     me.pos = V.add(me.pos, V.sub(c.p, h));
     const into = V.dot(me.vel, c.n); if (into < 0) me.vel = V.sub(me.vel, V.mul(c.n, into));
   }
-  if (me.pos[1] <= 0) { me.pos[1] = 0; if (me.vel[1] < 0) me.vel = [me.vel[0] * .6, 0, me.vel[2] * .6]; }
+  const under = inPool(V.add(me.pos, Q.rot(yawQ(me.yaw), head.local))) ? -POND_DEPTH : 0;
+  if (me.pos[1] <= under) { me.pos[1] = under; if (me.vel[1] < 0) me.vel = [me.vel[0] * .6, 0, me.vel[2] * .6]; }
   keepInMap(me.pos);
 }
 
@@ -621,16 +646,18 @@ function monkey(items, p, held, isMe, phase = 0) {
   // your own body sits a little back and down so it doesn't block your view
   const body = isMe ? V.add(hp, Q.rot(yq, [0, -.24 * big, .1 * big])) : hp;
   if (!isMe) {
-    const headM = M.trs(hp, hq, [big, big, big]);
-    const open = Math.max(0, Math.min(1, p[24] || 0));
+    const top = monster < 0 ? stretchedHead(p.id, hp) : hp; // a pulled head stretches the neck
+    const headM = M.trs(top, hq, [big, big, big]);
+    const open = Math.max(0, Math.min(1, top === hp ? p[24] || 0 : 1));
     items.push([look.head, headM]);
     if (monster < 0) {
       face(items, headM, look, open, phase);
-      if (staff) drawStaffHat(items, staff, headM, hp, p.mirror);
+      if (staff) drawStaffHat(items, staff, headM, top, p.mirror);
       else items.push([hatMeshes[p[23]] || hatMeshes[0], headM]);
     }
-    // the neck runs from the chest to the middle of the head, so it can't come apart
-    limb(items, look.limb, V.add(body, Q.rot(yq, [0, -.2 * big, 0])), hp, .075 * big);
+    // the neck runs from the chest to the middle of the head, getting thinner as it stretches
+    const thin = Math.max(.45, 1 - V.len(V.sub(top, hp)) * .8);
+    limb(items, look.limb, V.add(body, Q.rot(yq, [0, -.2 * big, 0])), top, .075 * big * thin);
   }
   items.push([look.torso, M.trs(body, yq, [big, big, big])]);
   if (monster < 0) lowerBody(items, body, yq, look);
@@ -744,7 +771,7 @@ function xrFrame(t, frame) {
     const pose = i >= 0 && src.gripSpace && frame.getPose(src.gripSpace, refSpace);
     if (!pose) continue;
     const p = pose.transform.position, o = pose.transform.orientation;
-    local[i] = { p: V.add(head.local, V.mul([p.x - vp.x, p.y - vp.y, p.z - vp.z], ARMS)), q: [o.x, o.y, o.z, o.w] }; pads[i] = src.gamepad;
+    local[i] = { p: V.add(head.local, V.mul([p.x - vp.x, p.y - vp.y, p.z - vp.z], bigMe() ? MONSTER_ARMS : ARMS)), q: [o.x, o.y, o.z, o.w] }; pads[i] = src.gamepad;
   }
   // right stick: snap turn around your head
   const x = pads[1]?.axes[2] || 0;
@@ -824,15 +851,17 @@ function flatFrame(t) {
   const dt = Math.min(.05, Math.max(.001, (t - lastT) / 1000)); lastT = t;
   head.local = [0, bigMe() ? 1.65 : 1.3, 0]; head.localQ = Q.axis(1, 0, 0, pitch);
   const move = Q.rot(yawQ(me.yaw), V.mul(V.norm([!!keys.KeyD - !!keys.KeyA, 0, !!keys.KeyS - !!keys.KeyW]), 4));
-  me.vel = [move[0], me.vel[1] - 9.8 * dt, move[2]];
+  me.vel = [move[0], me.vel[1] - (me.pos[1] < -.3 && inPool(head.p) ? 0 : 9.8 * dt), move[2]];
   if (keys.Space && me.pos[1] === 0) me.vel[1] = 4;
+  if (keys.Space && me.pos[1] < -.3) me.vel[1] = 4.5;
   locomote(dt, [null, null]);
   step(dt);
   const at = v => V.add(head.p, Q.rot(head.q, v));
   swing = Math.max(0, swing - dt);
   const s = Math.sin((1 - swing / .3) * Math.PI) * (swing > 0);
-  hands[0].p = at([-.3, -.3, -.55]); hands[0].q = head.q;
-  hands[1].p = at([.3 - s * .25, -.3, -.55 - s * .3]);
+  const reach = bigMe() ? 1.8 : 1;
+  hands[0].p = at(V.mul([-.3, -.3, -.55], reach)); hands[0].q = head.q;
+  hands[1].p = at(V.mul([.3 - s * .25, -.3, -.55 - s * .3], reach));
   hands[1].q = Q.mul(head.q, Q.axis(1, 0, 0, .9 - s * 1.2));
   if (swing > 0 && swing < .17) chop(at([0, -.15, -1])) || chop(at([0, -.15, -1.4]));
   const w = canvas.clientWidth, h = canvas.clientHeight;

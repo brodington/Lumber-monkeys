@@ -14,7 +14,7 @@ const MOODS = {
   moon: { sky: [.13, .24, .38], zenith: [.02, .05, .15], sun: [.3, .42, .62], dir: V.norm([.4, .55, -.73]), up: [.44, .54, .72], down: [.3, .32, .4], fog: [26, 70], stars: 1, clouds: .35 },
   dusk: { sky: [.6, .38, .55], zenith: [.14, .12, .36], sun: [.6, .34, .3], dir: V.norm([.7, .28, -.65]), up: [.6, .52, .74], down: [.48, .38, .38], fog: [28, 75], stars: .5, clouds: .7 },
 };
-const CAMPFIRE = [3.4, 5.2], LANTERNS = [[-4.6, -3], [4.6, -3], [4.8, 7.6], [-4.8, 7.6]], POND = [17, -15];
+const CAMPFIRE = [3.4, 5.2], LANTERNS = [[-4.6, -3], [4.6, -3], [4.8, 7.6], [-4.8, 7.6]];
 const ARENA_MOODS = ['lobby', 'sunset', 'moon', 'dusk'];
 function setEnvironment(dusk) {
   let mood = MOODS.day, lamps = [];
@@ -29,10 +29,56 @@ function setEnvironment(dusk) {
     const a = MOODS.day, b = MOODS.dark, mix = (x, y) => Array.isArray(x) ? x.map((v, i) => v + (y[i] - v) * dusk) : x + (y - x) * dusk;
     mood = Object.fromEntries(Object.keys(a).map(k => [k, mix(a[k], b[k])]));
     lamps = [{ p: [CAMPFIRE[0], .8, CAMPFIRE[1]], r: 6, c: V.mul([.8, .4, .12], flicker(0)) }];
-    if (dusk > 0) lamps.push({ p: head.p.slice(), r: 8, c: V.mul([.45, .4, .5], dusk) }, { p: [0, 3, -96], r: 12, c: [.7, .15, .1] });
+    if (dusk > 0) lamps.push({ p: head.p.slice(), r: 8, c: V.mul([.45, .4, .5], dusk) }, { p: [0, 3, -96], r: 12, c: [.7, .15, .1] }, { p: [beast.x, 3, beast.z], r: 9, c: beast.c ? [.9, .2, .15] : [.3, .45, .65] });
   }
+  if (inPool(head.p) && head.p[1] < WATER) mood = { ...MOODS.day, sky: [.06, .3, .44], zenith: [.1, .42, .56], fog: [1, 13], clouds: 0, up: [.45, .75, .85], down: [.3, .5, .6] };
   R.sky = mood.sky; R.eye = head.p.slice();
   R.env = { ...mood, lamps };
+}
+
+// ---------- the pond: you can swim in it ----------
+let wet = false;
+function swim(dt, local) {
+  const top = V.add(me.pos, Q.rot(yawQ(me.yaw), head.local));
+  const water = me.pos[1] < -.3 && inPool(top);
+  if (water && !wet) { beep(220, .25, 'sine', .3); beep(520, .12, 'triangle', .15); }
+  if (!water && me.pos[1] > -.05) wet = false;
+  if (!water) return false;
+  wet = true;
+  const hand = i => V.add(me.pos, Q.rot(yawQ(me.yaw), local[i].p));
+  // a hand on the rim: climb out the gorilla way
+  const rim = [0, 1].some(i => local[i] && !inPool(hand(i), -.3) && hand(i)[1] > -.25 && hand(i)[1] < .25);
+  if (rim || hands.some(h => h.anchor && h.anchor[1] > -.2)) return false;
+  hands.forEach((h, i) => {
+    h.anchor = null;
+    if (!local[i]) return;
+    const rel = Q.rot(yawQ(me.yaw), V.sub(local[i].p, head.local));
+    const push = h.prevRel ? V.mul(V.sub(rel, h.prevRel), 1 / dt) : [0, 0, 0];
+    h.prevRel = rel;
+    if (hand(i)[1] > WATER + .15 || V.len(push) < .35) return;
+    me.vel = V.sub(me.vel, V.mul(push, dt * 3.4)); // push water one way, go the other
+    if (V.len(push) > 1.4 && Math.random() < dt * 4) beep(180 + Math.random() * 120, .1, 'sine', .12);
+  });
+  me.vel = V.mul(me.vel, Math.exp(-1.6 * dt));
+  me.vel[1] += (WATER + .25 - head.local[1] - me.pos[1]) * 3.2 * dt; // you float with your head just above water
+  const speed = V.len(me.vel); if (speed > 4) me.vel = V.mul(me.vel, 4 / speed);
+  me.pos = V.add(me.pos, V.mul(me.vel, dt));
+  me.pos[1] = Math.max(-POND_DEPTH, me.pos[1]);
+  const at = V.add(me.pos, Q.rot(yawQ(me.yaw), head.local)), d = Math.hypot(at[0] - POND[0], at[2] - POND[1]);
+  if (me.pos[1] < -.45 && d > POND_R - .25) { const k = (POND_R - .25) / d - 1; me.pos[0] += (at[0] - POND[0]) * k; me.pos[2] += (at[2] - POND[1]) * k; }
+  me.history = [];
+  return true;
+}
+const waterMesh = (() => { const g = new Geo(); g.mat = 8; g.cyl([.14, .48, .68], [0, -.001, 0], 1, 1, .001, 40); const m = R.soft(g); return m; })();
+const fishMeshes = [[1, .55, .1], [1, .85, .2], [.9, .3, .3]].map(c => R.mesh(new Geo().ball(c, [0, 0, 0], .07, .09, .18, 9)
+  .cyl(c, [0, 0, .14], .001, .09, .14, 4, Q.axis(1, 0, 0, Math.PI / 2)).ball(DARK, [.055, .02, -.1], .016).ball(DARK, [-.055, .02, -.1], .016)));
+function pondScene(items) {
+  const t = performance.now() / 1000;
+  for (let i = 0; i < 9; i++) {
+    const a = t * (.35 + i % 3 * .12) * (i % 2 ? 1 : -1) + i * 2.1, d = 1.4 + i % 4 * .8;
+    items.push([fishMeshes[i % 3], M.trs([POND[0] + Math.cos(a) * d, -.7 - i % 5 * .32 + Math.sin(t + i) * .1, POND[1] + Math.sin(a) * d], yawQ(i % 2 ? -a + Math.PI : -a))]);
+  }
+  items.push([waterMesh, M.trs([POND[0], WATER, POND[1]], undefined, [POND_R, 1, POND_R])]);
 }
 
 // ---------- camp decorations ----------
@@ -66,12 +112,24 @@ const campDecor = R.mesh((() => {
     else if (i % 4 === 1) { for (let k = 0; k < 4; k++) g.ball(LEAF[(i + k) % 3], [x + Math.cos(k * 1.6) * .3, .22 + (k % 2) * .12, z + Math.sin(k * 1.6) * .3], .34, .28, .34, 7); g.ball([.85, .2, .3], [x, .55, z], .05, .05, .05, 5); }
     else for (let k = 0; k < 7; k++) g.cyl([.34, .62 + r() * .16, .2], [x + (r() - .5) * .5, 0, z + (r() - .5) * .5], .022, 0, .2 + r() * .25, 3, Q.axis(r() - .5, 0, r() - .5, .6));
   }
-  // pond with stones, reeds and lily pads
+  // pond: a deep pool with stones, reeds and lily pads
   const [px, pz] = POND;
-  g.mat = 8; g.cyl([.14, .48, .68], [px, 0, pz], 5, 5, .012, 36); g.mat = undefined;
-  for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283; g.ball(rock, [px + Math.cos(a) * 5.1, .04, pz + Math.sin(a) * 5.1], .4 + r() * .2, .16 + r() * .14, .4, 7); }
-  for (let i = 0; i < 9; i++) { const a = r() * 6.283, d = r() * 3.8, x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d; g.cyl([.2, .62, .25], [x, .016, z], .34, .34, .006, 10); if (i % 3 === 0) g.ball([1, .65, .8], [x, .07, z], .1, .06, .1, 8); }
-  for (let i = 0; i < 60; i++) { const a = r() * 2 + 3, d = 4.5 + r() * .9; g.cyl([.3, .55, .2], [px + Math.cos(a) * d, 0, pz + Math.sin(a) * d], .02, .01, .6 + r() * .6, 4); if (i % 4 === 0) g.cyl(BARK, [px + Math.cos(a) * d, .9, pz + Math.sin(a) * d], .045, .045, .2, 6); }
+  for (let i = 0; i < 48; i++) {
+    const at = (k, y) => [px + Math.cos(k / 48 * 6.283) * POND_R, y, pz + Math.sin(k / 48 * 6.283) * POND_R];
+    const into = k => [-Math.cos(k / 48 * 6.283), 0, -Math.sin(k / 48 * 6.283)];
+    for (const [y0, y1, col] of [[0, -.5, [.55, .4, .26]], [-.5, -1.6, [.34, .5, .52]], [-1.6, -POND_DEPTH, [.22, .36, .44]]]) {
+      g.tri(at(i, y0), at(i + 1, y0), at(i + 1, y1), col, [0, 0, 0], I, [into(i), into(i + 1), into(i + 1)]);
+      g.tri(at(i, y0), at(i + 1, y1), at(i, y1), col, [0, 0, 0], I, [into(i), into(i + 1), into(i)]);
+    }
+  }
+  g.cyl([.82, .72, .5], [px, -POND_DEPTH - .1, pz], POND_R, POND_R, .1, 48);
+  for (let i = 0; i < 26; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 4.5, x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
+    if (i % 2) g.ball(rock, [x, -POND_DEPTH, z], .15 + r() * .35, .12 + r() * .25, .2 + r() * .3, 8);
+    else for (let k = 0; k < 4; k++) g.cyl([.16, .5 + r() * .2, .3], [x + (r() - .5) * .3, -POND_DEPTH, z + (r() - .5) * .3], .05, 0, .5 + r() * 1.1, 4, Q.axis(r() - .5, 0, r() - .5, .35)); }
+  g.box([.5, .28, .14], [px - 1.5, -POND_DEPTH + .2, pz + 1], .7, .4, .45).box([1, 1.001, .25], [px - 1.5, -POND_DEPTH + .43, pz + 1], .6, .06, .36);
+  for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283; g.ball(rock, [px + Math.cos(a) * 5.2, .02, pz + Math.sin(a) * 5.2], .34 + r() * .16, .12 + r() * .1, .34, 7); }
+  for (let i = 0; i < 9; i++) { const a = r() * 6.283, d = r() * 3.8, x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d; g.cyl([.2, .62, .25], [x, WATER + .012, z], .34, .34, .006, 10); if (i % 3 === 0) g.ball([1, .65, .8], [x, WATER + .07, z], .1, .06, .1, 8); }
+  for (let i = 0; i < 60; i++) { const a = r() * 2 + 3, d = 5.2 + r() * .7; g.cyl([.3, .55, .2], [px + Math.cos(a) * d, 0, pz + Math.sin(a) * d], .02, .01, .6 + r() * .6, 4); if (i % 4 === 0) g.cyl(BARK, [px + Math.cos(a) * d, .9, pz + Math.sin(a) * d], .045, .045, .2, 6); }
   // tents
   for (const [x, z, turn, col] of [[13, 16, -2.4, [.86, .3, .2]], [-14, 18, 2.5, [.2, .45, .75]]]) {
     const q = yawQ(turn), at = v => V.add([x, 0, z], Q.rot(q, v));
@@ -139,6 +197,7 @@ function sceneryScene(items) {
     return;
   }
   items.push([campDecor, M.trs([0, 0, 0])], [campShadows, M.trs([0, 0, 0])]);
+  pondScene(items);
   flame(items, [CAMPFIRE[0], .06, CAMPFIRE[1]], 1);
   for (let i = 0; i < 10; i++) {
     const k = (t * .5 + i * .1) % 1;

@@ -25,7 +25,7 @@
     return trees;
   }
   class World {
-    constructor(emit) { this.emit = emit; this.trees = makeTrees(); this.trees.forEach(t => t.gold = Math.random() < GOLD_CHANCE); this.logs = new Map(); this.nextLog = 1; this.beast = { x: 0, z: MAP.darkZ - 10, target: 0, rest: 0 }; }
+    constructor(emit) { this.emit = emit; this.trees = makeTrees(); this.trees.forEach(t => t.gold = Math.random() < GOLD_CHANCE); this.logs = new Map(); this.nextLog = 1; this.beast = { x: 0, z: MAP.darkZ - 10, target: null, rest: 0, way: null, pause: 0 }; }
     snapshot() { return { trees: this.trees.map(t => ({ ...t })), logs: [...this.logs.values()] }; }
     addLog(x, z, yaw, v = 5) {
       if (this.logs.size >= MAX_LOGS) {
@@ -46,22 +46,27 @@
         this.addLog(t.x + Math.cos(a) * (0.8 + i * 0.2), t.z + Math.sin(a) * (0.8 + i * 0.2), Math.random() * Math.PI, t.gold ? -(t.logValue + GOLD_BONUS) : t.logValue);
       }
     }
-    // the beast only lives in the Dark Forest and only chases players who come close
+    // the beast only lives in the Dark Forest: it wanders until someone comes close, chases, and gives up if they get away
     stepBeast(dt, players) {
       const b = this.beast, now = Date.now();
-      if (now < b.rest) return;
       const dist = p => Math.hypot(p.x - b.x, p.z - b.z);
-      const near = players.filter(p => p.z < -98 && Math.hypot(p.x, p.z - MAP.darkZ) < MAP.dark && dist(p) < (p.id === b.target ? 17 : 11))
+      const near = now < b.rest ? null : players.filter(p => p.z < -98 && Math.hypot(p.x, p.z - MAP.darkZ) < MAP.dark && dist(p) < (p.id === b.target ? 17 : 10))
         .sort((a, c) => dist(a) - dist(c))[0];
-      b.target = near ? near.id : 0;
-      const goal = near || { x: 0, z: MAP.darkZ - 10 }, d = dist(goal);
-      const step = Math.min(d, (near ? 2.4 : 1.2) * dt);
+      if (!near && b.target !== null) { b.way = null; b.pause = now + 2000; } // lost them: stop, sniff, wander off
+      b.target = near ? near.id : null;
+      if (!near && (!b.way || dist(b.way) < .6)) {
+        const a = Math.random() * 6.283, r = 5 + Math.random() * (MAP.dark - 9);
+        if (b.way) b.pause = now + 1000 + Math.random() * 2500;
+        b.way = { x: Math.cos(a) * r, z: Math.min(-101, MAP.darkZ + Math.sin(a) * r) };
+      }
+      const goal = near || b.way, d = dist(goal), moving = near || now >= b.pause;
+      const step = moving ? Math.min(d, (near ? 2.6 : 1.3) * dt) : 0;
       if (d > .05) { b.x += (goal.x - b.x) / d * step; b.z += (goal.z - b.z) / d * step; }
       const out = Math.hypot(b.x, b.z - MAP.darkZ), max = MAP.dark - 2;
       if (out > max) { b.x *= max / out; b.z = MAP.darkZ + (b.z - MAP.darkZ) * max / out; }
       b.z = Math.min(b.z, -99);
-      this.emit({ t: 'beast', x: +b.x.toFixed(2), z: +b.z.toFixed(2), c: near ? 1 : 0 });
-      if (near && dist(near) < 1.3) { b.rest = now + 5000; b.target = 0; this.emit({ t: 'caught', id: near.id }); }
+      this.emit({ t: 'beast', x: +b.x.toFixed(2), z: +b.z.toFixed(2), c: near ? 1 : 0, w: step > 0 ? 1 : 0 });
+      if (near && dist(near) < 1.3) { b.rest = now + 5000; b.target = null; b.way = null; b.pause = now + 3000; this.emit({ t: 'caught', id: near.id }); }
     }
     take(id) { if (!this.logs.delete(id)) return false; this.emit({ t: 'logGone', id }); return true; }
     tick() {

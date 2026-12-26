@@ -28,6 +28,9 @@ Playing alone, a robot monster chases you.
 - Dark Forest: past the Frost Forest, level 10, logs worth 20.
 - Monster mode: GRIP to hold a monkey, grab with both hands and pull apart.
 
+- Swim in the pond: stroke with your hands, grab the rim and push down to climb out.
+- Monsters have longer arms. Hold a head with one hand and the body with the other, then pull: the neck stretches before it pops.
+
 ## Controls
 - Move: push off the ground, trees, the cabin and the shredder with your hands, like Gorilla Tag
 - Turn: right stick
