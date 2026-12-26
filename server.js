@@ -30,6 +30,15 @@ function frame(data, op = 1) {
 }
 const send = (p, msg) => { if (!p.socket.destroyed) p.socket.write(frame(Buffer.from(JSON.stringify(msg)))); };
 
+const MAX_PLAYERS = 20;
+// pick any public lobby with space; make a new one only when they're all full
+function publicRoom() {
+  const open = [...rooms].filter(([code, r]) => code.startsWith('public-') && r.players.size < MAX_PLAYERS).map(([code]) => code);
+  if (open.length) return open[Math.floor(Math.random() * open.length)];
+  let n = 1;
+  while (rooms.has('public-' + n)) n++;
+  return 'public-' + n;
+}
 function getRoom(code) {
   let room = rooms.get(code);
   if (!room) {
@@ -116,12 +125,13 @@ server.on('upgrade', (req, socket) => {
   if (!key) return socket.destroy();
   const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
-  const code = (new URL(req.url, 'http://x').searchParams.get('room') || 'forest').slice(0, 16);
+  const asked = (new URL(req.url, 'http://x').searchParams.get('room') || 'public').slice(0, 16);
+  const code = asked === 'public' ? publicRoom() : asked;
   const room = getRoom(code);
-  if (room.players.size >= 10) return socket.end(frame(Buffer.alloc(0), 8));
+  if (room.players.size >= MAX_PLAYERS) return socket.end(frame(Buffer.alloc(0), 8));
   const me = { id: room.nextId++, socket, lastHit: 0, held: 0 };
   room.players.set(me.id, me);
-  send(me, { t: 'welcome', id: me.id, ...room.world.snapshot() });
+  send(me, { t: 'welcome', id: me.id, room: code, ...room.world.snapshot() });
   send(me, room.game.state());
   let buf = Buffer.alloc(0);
   socket.on('data', d => {

@@ -382,12 +382,96 @@ function modeUpdate(dt) {
   // playing alone: a robot monster chases you
   if (alone && !m[3]) {
     const a = ARENAS[game.map];
-    if (!robot) robot = { p: [a.x, 1, a.z - 25], wait: 5 };
+    if (!robot) robot = makeRobot(a.x, a.z - 25);
     if ((robot.wait -= dt) > 0) return;
-    const to = V.sub(head.p, robot.p), d = V.len(to);
-    robot.p = V.add(robot.p, V.mul(V.norm(to), Math.min(d, 2.5 * dt))); // floats over walls, so keep moving!
-    if (d < .5) { robot = null; sfx('roar'); sendMode({ t: 'robot' }); }
+    moveRobot(robot, dt, head.p);
+    if (Math.hypot(head.p[0] - robot.p[0], head.p[2] - robot.p[2]) < .95 && Math.abs(head.p[1] - robot.p[1] - .3) < 1.3) { robot = null; sfx('roar'); sendMode({ t: 'robot' }); }
   }
+}
+
+// ---------- the computer monster walks, falls and climbs ----------
+// It plans a route over a grid of places it could stand: floors, ledges, bridges and the tops of things.
+const RUN = 3.6, CLIMB = 3;
+const makeRobot = (x, z) => ({ p: [x, 1, z], feet: 0, fall: 0, wait: 5, path: [], think: 0, climbing: false });
+const grids = [];
+function gridFor(room) {
+  if (grids[room]) return grids[room];
+  const zone = ZONES[room], n = zone.half * 2, boxes = modeSolids([zone.x, 0, zone.z]).filter(b => b[2] < 9); // not the ceiling
+  const cells = [];
+  for (let i = 0; i < n * n; i++) {
+    const x = zone.x - zone.half + i % n + .5, z = zone.z - zone.half + Math.floor(i / n) + .5;
+    const here = boxes.filter(b => x + .3 > b[0] && x - .3 < b[1] && z + .3 > b[4] && z - .3 < b[5]);
+    const heights = [...new Set([0, ...here.map(b => +b[3].toFixed(2))])].filter(h => h < 8 && !here.some(b => b[2] < h + 1.2 && b[3] > h + .36));
+    cells.push({ x, z, here, nodes: heights.map(h => ({ h, i })) });
+  }
+  return grids[room] = { zone, n, cells };
+}
+// can it get from standing at height h up to height h2 in that cell? A short hop, or something there to climb
+const canClimb = (cell, h, h2) => h2 - h <= 2 || cell.here.some(b => b[2] <= h + .5 && b[3] >= h2 - .7);
+const cellOf = (G, x, z) => {
+  const c = v => Math.max(0, Math.min(G.n - 1, Math.floor(v)));
+  return c(x - G.zone.x + G.zone.half) + c(z - G.zone.z + G.zone.half) * G.n;
+};
+const nodeAt = (cell, feet) => cell.nodes.filter(a => a.h <= feet + .5).pop() || cell.nodes[0];
+function route(G, from, to) {
+  const { n, cells } = G, cost = new Map([[from, 0]]), came = new Map(), open = [[0, from]];
+  const guess = a => Math.hypot(cells[a.i].x - cells[to.i].x, cells[a.i].z - cells[to.i].z) + Math.abs(a.h - to.h) * 2;
+  let best = from;
+  const push = item => { let k = open.push(item) - 1; while (k && open[(k - 1) >> 1][0] > item[0]) { open[k] = open[(k - 1) >> 1]; k = (k - 1) >> 1; } open[k] = item; };
+  const pop = () => {
+    const top = open[0], last = open.pop();
+    if (open.length) {
+      let k = 0;
+      for (;;) { let c = k * 2 + 1; if (c >= open.length) break; if (c + 1 < open.length && open[c + 1][0] < open[c][0]) c++; if (open[c][0] >= last[0]) break; open[k] = open[c]; k = c; }
+      open[k] = last;
+    }
+    return top;
+  };
+  while (open.length) {
+    const a = pop()[1];
+    if (guess(a) < guess(best)) best = a;
+    if (a === to) break;
+    const ax = a.i % n, az = Math.floor(a.i / n);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (ax + dx < 0 || ax + dx >= n || az + dz < 0 || az + dz >= n) continue;
+      const cell = cells[a.i + dx + dz * n];
+      for (const b of cell.nodes) {
+        const up = b.h - a.h;
+        if (up > .36 && !canClimb(cell, a.h, b.h)) continue;
+        if (up < -.36 && cell.here.some(x => x[2] < a.h + 1 && x[3] > b.h + .36)) continue; // something in the way of the drop
+        const total = cost.get(a) + 1 + (up > .36 ? up * 1.4 : 0);
+        if (total < (cost.get(b) ?? Infinity)) { cost.set(b, total); came.set(b, a); push([total + guess(b), b]); }
+      }
+    }
+  }
+  const path = [];
+  for (let a = best; a !== from && a; a = came.get(a)) path.unshift(a);
+  return path;
+}
+function moveRobot(r, dt, target) {
+  const G = gridFor(zoneIndex(r.p)), height = target[1] - 1;
+  let [x, , z] = r.p;
+  if ((r.think -= dt) <= 0 && !r.climbing) {
+    r.think = .5;
+    r.path = route(G, nodeAt(G.cells[cellOf(G, x, z)], r.feet), nodeAt(G.cells[cellOf(G, target[0], target[2])], height));
+  }
+  let next = r.path[0];
+  const close = Math.hypot(target[0] - x, target[2] - z) < 1.3 && Math.abs(height - r.feet) < 1;
+  const goal = next && !close ? G.cells[next.i] : { x: target[0], z: target[2] }, floor = next && !close ? next.h : null;
+  const dx = goal.x - x, dz = goal.z - z, d = Math.hypot(dx, dz);
+  r.climbing = floor !== null && floor > r.feet + .05;
+  if (r.climbing) { r.feet = Math.min(floor, r.feet + CLIMB * dt); r.fall = 0; } // haul itself up before going over
+  else {
+    const step = Math.min(d, RUN * dt);
+    if (d > .01) { x += dx / d * step; z += dz / d * step; }
+    // gravity: it can't fly
+    const under = G.cells[cellOf(G, x, z)].here.filter(b => b[3] <= r.feet + .36).map(b => b[3]);
+    const ground = Math.max(0, floor !== null && floor >= r.feet - .1 ? floor : 0, ...under);
+    r.fall += 14 * dt; r.feet -= r.fall * dt;
+    if (r.feet <= ground) { r.feet = ground; r.fall = 0; }
+  }
+  if (next && Math.hypot(G.cells[next.i].x - x, G.cells[next.i].z - z) < .2 && r.feet >= next.h - .1) r.path.shift();
+  r.p = [x, r.feet + 1, z];
 }
 
 // ---------- popping monkeys apart (toy style) ----------
@@ -547,7 +631,8 @@ function modeScene(items, labels) {
     items.push([look.head, M.trs(robot.p, q, [2.4, 2.4, 2.4])], [look.torso, M.trs(robot.p, q, [2.4, 2.4, 2.4])]);
     for (const s of [-1, 1]) { // arms long enough to drag on the ground
       const at = v => V.add(robot.p, Q.rot(q, v)), shoulder = at([s * .48, -.3, 0]), elbow = at([s * .95, -.55, -.05]);
-      const hand = [at([s * .95, 0, -.45])[0], .12 + Math.max(0, Math.sin(now * 5 + s * 1.6)) * .3, at([s * .95, 0, -.45])[2]];
+      const reach = at([s * (robot.climbing ? .55 : .95), 0, robot.climbing ? -.6 : -.45]);
+      const hand = [reach[0], robot.climbing ? robot.p[1] + .7 + Math.sin(now * 11 + s * 1.6) * .45 : robot.feet + .12 + Math.max(0, Math.sin(now * 8 + s * 1.6)) * .3, reach[2]];
       limb(items, look.limb, shoulder, elbow, .12); limb(items, look.limb, elbow, hand, .1);
       items.push([look.hand, M.trs(hand, q, [2.2, 2.2, 2.2])]);
     }

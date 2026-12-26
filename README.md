@@ -31,6 +31,10 @@ Playing alone, a robot monster chases you.
 - Swim in the pond: stroke with your hands, grab the rim and push down to climb out.
 - Monsters have longer arms. Hold a head with one hand and the body with the other, then pull: the neck stretches before it pops.
 
+- Developer menu: press B or Y (M on a keyboard) after entering your code. Fly with the left stick.
+
+- Plain link: you join a public lobby (20 players). Type a ROOM name for a private one, or `public` to go back.
+
 ## Controls
 - Move: push off the ground, trees, the cabin and the shredder with your hands, like Gorilla Tag
 - Turn: right stick
@@ -40,4 +44,4 @@ Playing alone, a robot monster chases you.
 - Coins and bag count show above your left hand
 
 ## Files
-game.js (gameplay), mode.js (Monster Tag), world.js (trees and logs rules), engine.js (graphics), server.js (multiplayer), extras.js (staff hats, fingers, names, Dark Forest monster, vents), scenery.js (sky, lighting, camp decorations), sound.js (sound effects and background sounds)
+game.js (gameplay), mode.js (Monster Tag), world.js (trees and logs rules), engine.js (graphics), server.js (multiplayer), extras.js (staff hats, fingers, names, Dark Forest monster, vents), scenery.js (sky, lighting, camp decorations), sound.js (sound effects and background sounds), menu.js (developer menu)

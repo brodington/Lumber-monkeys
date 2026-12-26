@@ -32,6 +32,7 @@ const STAFF_STAND = [8.2, 1, -1.7];
 // ---------- three fingers that curl with the trigger ----------
 const clawMesh = R.mesh(new Geo().cyl([.96, .95, .9], [0, 0, 0], .014, 0, .055, 5, Q.axis(1, 0, 0, -Math.PI / 2)));
 function fingers(items, look, h, q, curl, size, claws) {
+  if (V.len(V.sub(h, head.p)) > 14) return;
   const at = v => V.add(h, Q.rot(q, V.mul(v, size)));
   const q1 = Q.mul(q, Q.axis(1, 0, 0, -curl * 1.3)), q2 = Q.mul(q, Q.axis(1, 0, 0, -curl * 2.7));
   for (const x of [-.042, 0, .042]) {
@@ -121,29 +122,98 @@ const beastClaw = R.mesh((() => { const g = new Geo().ball(SHAG, [0, 0, 0], .23,
   return g; })());
 let beastYaw = 0, beastStride = 0, eyeGlow = null, auraMote = null;
 function onCaught(id) {
-  if (id !== myKey()) { slam = { id, at: performance.now() }; return; }
+  if (id !== myKey()) {
+    const o = others.get(id);
+    if (o) slam = { id, at: performance.now(), from: (o.show || o.p).slice(0, 3), mouth: null, heard: 0 };
+    return;
+  }
   if (scare) return;
-  scare = { t: 0, at: performance.now(), from: me.pos.slice() };
+  scare = { t: 0, at: performance.now(), from: me.pos.slice(), q: yawQ(facing(head.q)), heard: 0 };
   hands.forEach(h => { release(h); h.anchor = null; });
   sfx('scare', { vol: 1.3 });
 }
-// you get picked up, slammed down, and wake up back at camp
+// you get grabbed, chomped and swallowed, then wake up back at camp
+const MEAL = 4.3;
+function hear(meal, t, at) {
+  [[1.6, 'chomp'], [2.1, 'chomp'], [2.6, 'gulp'], [3.7, 'burp']].forEach(([when, sound], i) => {
+    if (i >= meal.heard && t >= when) { meal.heard = i + 1; sfx(sound, { at, vol: at ? 1.8 : 1 }); }
+  });
+}
 function scareMove() {
   if (!scare) return false;
-  const t = scare.t = (performance.now() - scare.at) / 1000, floor = 0;
-  const y = t < .9 ? floor : t < 2 ? (t - .9) / 1.1 * 2.4 : Math.max(0, 2.4 - (t - 2) * 14);
-  me.pos = [scare.from[0], y, scare.from[2]]; me.vel = [0, 0, 0];
-  if (t > 2.2 && !scare.thud) { scare.thud = true; sfx('slam'); }
-  if (t > 2.8) { scare = null; teleport(0, 2); }
+  const t = scare.t = (performance.now() - scare.at) / 1000;
+  me.pos = scare.from.slice(); me.vel = [0, 0, 0];
+  hear(scare, t);
+  if (t > MEAL) { scare = null; teleport(0, 2); note = 'The monster ate you!'; }
   return true;
 }
+const mealTime = id => slam && slam.id === id ? (performance.now() - slam.at) / 1000 : -1;
+const swallowed = id => { const t = mealTime(id); return t > 2.1 && t < MEAL + .3; };
+// how everyone else sees it: lifted up to the mouth, then gone
+function mealPose(p) {
+  const t = mealTime(p.id);
+  if (t < 0 || t > MEAL + .3) return p;
+  if (swallowed(p.id)) return null;
+  const k = Math.max(0, Math.min(1, (t - .4) / 1.5)), ease = k * k * (3 - 2 * k), to = slam.mouth || slam.from;
+  const want = V.add(slam.from, V.mul(V.sub(to, slam.from), ease)), shift = V.sub(want, p.slice(0, 3));
+  const out = p.slice(); out.id = p.id;
+  for (const i of [0, 7, 14]) for (let j = 0; j < 3; j++) out[i + j] += shift[j];
+  return out;
+}
+
+// the inside of its mouth, seen by whoever is being eaten
+const mouthDome = R.mesh((() => {
+  const g = new Geo(); g.mat = 5;
+  const rows = 14, cols = 24, at = (i, j) => { const a = i / cols * 6.283, b = j / rows * Math.PI - Math.PI / 2; return [Math.cos(a) * Math.cos(b), Math.sin(b), Math.sin(a) * Math.cos(b)]; };
+  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+    const k = (j % 2 ? 1 : .78) * (i % 3 ? 1 : .9), col = [.34 * k, .06 * k, .2 * k];
+    g.tri(at(i, j), at(i + 1, j + 1), at(i + 1, j), col, [0, 0, 0], I);
+    g.tri(at(i, j), at(i, j + 1), at(i + 1, j + 1), col, [0, 0, 0], I);
+  }
+  return g;
+})());
+const throat = R.mesh((() => { const g = new Geo(); g.mat = 5; g.ball([.04, 0, .03], [0, 0, 0], 1, 1, .1, 20); return g; })());
+const tongue = R.mesh((() => { const g = new Geo(); g.mat = 5; g.ball([.75, .18, .4], [0, 0, 0], .36, .09, .6, 16).ball([.6, .12, .32], [0, .075, 0], .04, .02, .5, 8); return g; })());
+const teethRow = R.mesh((() => { // points downwards; turned over for the bottom row
+  const g = new Geo(); g.mat = 5;
+  for (let i = -5; i <= 5; i++) {
+    const a = i * .17, big = Math.abs(i) === 3;
+    g.cyl(i % 2 ? [.98, .96, .86] : [.9, .87, .76], [Math.sin(a) * .75, 0, -Math.cos(a) * .75], .062, 0, big ? -.29 : -.19, 7);
+    g.ball([.5, .12, .3], [Math.sin(a) * .75, .03, -Math.cos(a) * .75], .075, .06, .075, 7);
+  }
+  return g;
+})());
+function mealView(items) {
+  const t = scare.t, q = scare.q, at = v => V.add(head.p, Q.rot(q, v));
+  const shake = () => (Math.random() - .5) * .03;
+  if (t < 1.5) { // it roars in your face, mouth opening wider and wider
+    const near = Math.min(1, t / 1.5), where = at([shake(), .05 + shake(), -1.15 + near * .5]), turn = Q.mul(q, yawQ(Math.PI));
+    const size = Math.min(1, t * 5) * (1 + near * .5);
+    items.push([beastFace, M.trs(where, turn, [size, size, size])]);
+    items.push([beastJaw, M.trs(V.add(where, Q.rot(turn, [0, -.2 * size - near * .25, 0])), Q.mul(turn, Q.axis(1, 0, 0, -.2 - near * 1.1)), [size, size, size])]);
+    return;
+  }
+  const gulp = Math.max(0, Math.min(1, (t - 2.6) / 1.1)), dark = Math.max(0, Math.min(1, (t - 3.4) / .3));
+  items.push([mouthDome, M.trs(head.p, q, [1.25 - gulp * .55, 1.25 - gulp * .55, 1.25 + gulp * .5])]);
+  items.push([throat, M.trs(at([0, -.08, -1 + gulp * .65]), q, [.32 + gulp * .9, .32 + gulp * .9, 1])]);
+  if (t < 3.1) {
+    items.push([tongue, M.trs(at([0, -.52 - gulp * .2, -.45]), Q.mul(q, Q.axis(1, 0, 0, gulp * .5)))]);
+    const bite = t < 2.6 ? Math.abs(Math.sin((t - 1.5) * Math.PI / .55)) : 1, gap = .62 - bite * .34;
+    items.push([teethRow, M.trs(at([0, gap, gulp * .7]), q)]);
+    items.push([teethRow, M.trs(at([0, -gap, gulp * .7]), Q.mul(q, Q.axis(0, 0, 1, Math.PI)))]);
+  }
+  if (dark > 0) items.push([throat, M.trs(at([0, 0, -.3]), q, [dark * 1.5, dark * 1.5, 1])]);
+}
+
 function drawBeast(items) {
   if (head.p[2] > -70 || inVent(me.pos[0]) || inMode()) return;
   const now = performance.now();
   if (!beastShow) beastShow = [beast.x, beast.z];
   const before = beastShow;
   beastShow = [beastShow[0] + (beast.x - beastShow[0]) * .12, beastShow[1] + (beast.z - beastShow[1]) * .12];
-  const lifting = slam && now - slam.at < 2800 && others.get(slam.id);
+  const meal = slam && now - slam.at < MEAL * 1000 ? (now - slam.at) / 1000 : -1;
+  const lifting = meal >= 0 && meal < 2.1 && others.get(slam.id);
+  if (meal >= 0) hear(slam, meal, [beast.x, 2.5, beast.z]);
   const [x, z] = beastShow, dx = x - before[0], dz = z - before[1], moved = Math.hypot(dx, dz);
   // face where it's walking, or whoever it has hold of
   const want = lifting ? Math.atan2(x - lifting.show[0], z - lifting.show[2]) : scare ? Math.atan2(x - head.p[0], z - head.p[2]) : moved > .002 ? Math.atan2(-dx, -dz) : beastYaw;
@@ -158,7 +228,8 @@ function drawBeast(items) {
   const neck = chest([0, 1.78, -.55]);
   const look = Q.mul(q, Q.axis(0, 1, 0, !walk && !chase ? Math.sin(t * .9) * .7 : 0)); // sniffing around
   items.push([beastFace, M.trs(neck, look, [1.2, 1.2, 1.2])]);
-  items.push([beastJaw, M.trs(V.add(neck, Q.rot(look, [0, -.2, 0])), Q.mul(look, Q.axis(1, 0, 0, -(chase || lifting ? .45 + Math.sin(t * 9) * .15 : .08))), [1.2, 1.2, 1.2])]);
+  if (meal >= 0) slam.mouth = V.add(neck, Q.rot(look, [0, -.22, -.5]));
+  items.push([beastJaw, M.trs(V.add(neck, Q.rot(look, [0, -.2, 0])), Q.mul(look, Q.axis(1, 0, 0, -(meal >= 0 ? (meal < 2.1 ? Math.min(1.1, meal) : meal < 3.1 ? Math.abs(Math.sin(meal * 6)) * .5 : .08) : chase ? .45 + Math.sin(t * 9) * .15 : .08))), [1.2, 1.2, 1.2])]);
   for (const s of [-1, 1]) {
     const swing = Math.sin(beastStride + (s > 0 ? Math.PI : 0)), up = Math.max(0, Math.cos(beastStride + (s > 0 ? Math.PI : 0))) * walk;
     // legs with backward knees
@@ -170,7 +241,9 @@ function drawBeast(items) {
     const shoulder = chest([s * .92, 1.45, -.1]);
     let hand = at([s * 1.2, .45 + Math.sin(t * 1.3 + s) * .05 + Math.max(0, swing) * .3 * walk, -.35 + swing * .55 * walk]);
     if (chase && !lifting) hand = at([s * 1.05, 1.5 + Math.sin(t * 7 + s * 2) * .35, -1.15 + Math.sin(t * 7 + s) * .2]); // reaching for you
-    if (lifting) hand = V.add([lifting.show[0], lifting.show[1] - .25, lifting.show[2]], Q.rot(q, [s * .22, 0, 0]));
+    const held = lifting && mealPose(Object.assign(lifting.show.slice(), { id: slam.id }));
+    if (held) hand = V.add([held[0], held[1] - .25, held[2]], Q.rot(q, [s * .22, 0, 0]));
+    else if (meal >= 2.6) hand = at([s * .3, 1.5 + Math.sin(t * 6) * .15, -.75]); // pats its full belly
     const elbow = V.add(V.mul(V.add(shoulder, hand), .5), Q.rot(q, [s * .34, .05, .22]));
     limb(items, beastArm, shoulder, elbow, .19); limb(items, beastArm, elbow, hand, .15);
     items.push([beastClaw, M.trs(hand, q, [1.2, 1.2, 1.2])]);
@@ -184,10 +257,7 @@ function drawBeast(items) {
     const k = (t * .25 + i / 14) % 1, a = i * 2.4 + t * .4, size = .03 * (1 - k);
     items.push([auraMote, M.trs([x + Math.cos(a) * 1.3, .2 + k * 3, z + Math.sin(a) * 1.3], undefined, [size, size, size])]);
   }
-  if (scare && scare.t < 2.5) { // jump scare: the face fills your view
-    const shake = () => (Math.random() - .5) * .04, grow = Math.min(1, scare.t * 6);
-    items.push([beastFace, M.trs(V.add(head.p, Q.rot(head.q, [shake(), shake() - .03, -.85])), Q.mul(head.q, yawQ(Math.PI)), [grow, grow, grow])]);
-  }
+  if (scare) mealView(items);
 }
 
 // ---------- secret vents (developer and moderators) ----------
@@ -260,6 +330,6 @@ function extrasScene(items, labels) {
   }
   for (const [id, o] of others) {
     const tag = nameTag(id);
-    if (tag && o.show && o.p[23] !== -1) labels.push([tag, M.trs(V.add(o.show.slice(0, 3), [0, monsterFor(id) >= 0 ? .75 : .6, 0]), yawQ(facing(head.q)))]);
+    if (tag && o.show && o.p[23] !== -1 && !(mealTime(id) > .4 && mealTime(id) < MEAL + .3)) labels.push([tag, M.trs(V.add(o.show.slice(0, 3), [0, monsterFor(id) >= 0 ? .75 : .6, 0]), yawQ(facing(head.q)))]);
   }
 }

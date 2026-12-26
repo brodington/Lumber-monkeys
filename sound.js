@@ -134,6 +134,9 @@ const SOUNDS = {
     hiss(o, { f: 3000, q: .7, vol: .5, dur: .5 });
   },
   slam: o => { thud(o, 1.2, 55, .5); hiss(o, { f: 500, type: 'lowpass', vol: 1, dur: .4 }); for (let i = 0; i < 4; i++) wood(o, .6, .2, .03 + i * .03); },
+  chomp: o => { hiss(o, { f: 2600, q: .7, vol: .8, dur: .05 }); wood(o, .55, .7); thud(o, .9, 70, .22); hiss(o, { f: 700, to: 250, q: 3, vol: .4, dur: .2, delay: .06 }); },
+  gulp: o => { ring(o, 320, { end: 70, dur: .45, vol: .6, attack: .05 }); hiss(o, { f: 900, to: 200, q: 3, vol: .5, dur: .4, attack: .08 }); bubbles(o, 6, .16, .15); },
+  burp: o => { growl(o, 105, .65, .8); ring(o, 140, { end: 75, dur: .5, vol: .25, wobble: 31, type: 'sawtooth', attack: .04 }); },
   // the world around you
   bird: o => { const f = 2300 + Math.random() * 1800, n = 2 + Math.random() * 4; for (let i = 0; i < n; i++) ring(o, jitter(f, .12), { end: jitter(f * 1.25, .2), dur: .07, vol: .09, delay: i * .1, attack: .012 }); },
   cricket: o => { for (let i = 0; i < 4; i++) ring(o, 4300, { dur: .025, vol: .035, delay: i * .045 }); },

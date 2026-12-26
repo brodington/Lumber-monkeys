@@ -269,7 +269,7 @@ const nameEl = document.getElementById('name');
 let myName = 'Monkey' + Math.floor(100 + Math.random() * 900);
 try { myName = localStorage.getItem('name') || myName; localStorage.setItem('name', myName); } catch {}
 nameEl.value = myName;
-let color = 0, room = (new URLSearchParams(location.search).get('room') || 'forest').toLowerCase().slice(0, 16);
+let color = 0, room = (new URLSearchParams(location.search).get('room') || 'public').toLowerCase().slice(0, 16);
 try { color = +localStorage.getItem('color') || 0; devCode = localStorage.getItem('devCode') || ''; } catch {}
 function setName(name) { myName = name.trim() || myName; nameEl.value = myName; try { localStorage.setItem('name', myName); } catch {} announce(); }
 nameEl.onchange = () => setName(nameEl.value);
@@ -335,7 +335,7 @@ function drawComputer() {
 
 // ---------- networking ----------
 function onMsg(m) {
-  if (m.t === 'welcome') { clearInterval(soloTimer); world = null; note = `Connected to room ${room}`; myId = m.id;
+  if (m.t === 'welcome') { clearInterval(soloTimer); world = null; room = m.room || room; note = `Connected to room ${room}`; myId = m.id;
     isDev = false; if (devCode) send({ t: 'dev', code: devCode });
     if (inMode()) leaveMode(); trees = m.trees; logs = new Map(m.logs.map(l => [l.id, l])); statusEl.textContent = 'Online. Friends who open this same link join your forest.'; announce(); }
   else if (m.t === 'tree') { const t = trees[m.id]; if (m.hp <= 0 && t.hp > 0) { t.fall = performance.now(); sfx('treeFall', { at: [t.x, 1, t.z], vol: 1.4 }); } t.hp = m.hp; if ('gold' in m) t.gold = m.gold; }
@@ -388,8 +388,8 @@ function connect() {
   ws.onclose = goSolo;
 }
 function joinRoom(code) {
-  room = code.toLowerCase().slice(0, 16);
-  try { history.replaceState(null, '', '?room=' + encodeURIComponent(room)); } catch {}
+  room = code.toLowerCase().slice(0, 16) || 'public';
+  try { history.replaceState(null, '', room === 'public' ? location.pathname : '?room=' + encodeURIComponent(room)); } catch {}
   connect();
 }
 connect();
@@ -643,6 +643,7 @@ function lowerBody(items, hp, yq, look) {
 }
 function monkey(items, p, held, isMe, phase = 0) {
   if (!isMe && p[23] === -1) return; // invisible developer
+  if (!isMe && !(p = mealPose(p))) return; // being eaten
   const hp = p.slice(0, 3), hq = p.slice(3, 7), yq = yawQ(facing(hq));
   const holding = held === true || held === -1, kind = isMe ? tool : held;
   const monster = monsterFor(isMe ? myKey() : p.id), staff = isMe ? myStaff() : p[25], big = monster >= 0 ? 1.45 : 1;
