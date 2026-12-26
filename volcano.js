@@ -181,9 +181,9 @@ function volcanoSounds() {
   every('crawlGrowl', crawler.c ? 1.8 : 6, () => { if (soundOut()) growl(place([crawler.x, .7, crawler.z], crawler.c ? 2 : 1.2), crawler.c ? 150 : 100, crawler.c ? .7 : 1.1, .55); });
 }
 const volcanoSign = R.label(3, 1.3);
-volcanoSign.set(['VOLCANO', 'Something crawls in there...', 'If it catches you,', 'it drags you into its cave']);
+volcanoSign.set(['VOLCANO', 'Ember logs: 25 coins', 'Something crawls in there...', 'If it catches you,', 'it drags you into its cave']);
 function volcanoScene(items, labels) {
-  if (inMode() || inVent(me.pos[0])) return;
+  if (inMode() || inVent(me.pos[0]) || inWar(me.pos)) return;
   items.push([mountainMesh, M.trs([0, 0, 0])], [volcanoMesh, M.trs([0, 0, 0])]);
   labels.push([volcanoSign, M.trs([50.5, 2.5, -7.5], yawQ(-Math.PI / 2 - .25))]);
   const t = performance.now() / 1000;
