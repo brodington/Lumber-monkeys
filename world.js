@@ -8,7 +8,8 @@
     const fill = (count, pick, kind, hp, logValue) => {
       for (let tries = 0, n = 0; n < count && tries < 9000; tries++) {
         const [x, z] = pick();
-        if (x > -18 && x < -6.5 && z > -5 && z < 9) continue; // shop and mirror
+        if (x > -18 && x < -6.5 && z > -5 && z < 9) continue;
+        if (Math.hypot(x - 17, z + 15) < 7) continue; // the pond // shop and mirror
         if (x > 6.5 && x < 15 && z > -4 && z < 10) continue; // hat shop
         if (trees.some(t => Math.hypot(t.x - x, t.z - z) < 3.2)) continue;
         trees.push({ id: trees.length, x, z, kind: kind(), hp, max: hp, logValue, fellAt: 0 }); n++;

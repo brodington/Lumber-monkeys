@@ -35,7 +35,7 @@ function buildForest() {
     const a = r() * 6.283, d = 5.6 + Math.sqrt(r()) * 44, x = Math.cos(a) * d, z = Math.sin(a) * d;
     for (let k = -1; k < 2; k++) g.cyl([.36 + r() * .1, .68 + r() * .14, .2], [x + k * .035, 0, z + r() * .05], .018, 0, .1 + r() * .16, 3, Q.axis(r() - .5, 0, k * .7, .45));
   }
-  g.cyl([.9, .94, 1], [0, -.5, MAP.frostZ], MAP.frost + 2, MAP.frost + 2, .503, 40);
+  g.cyl([.76, .82, .93], [0, -.5, MAP.frostZ], MAP.frost + 2, MAP.frost + 2, .503, 40);
   g.cyl([.8, .65, .42], [0, 0, 0], 5.5, 5.5, .004, 24);
   g.box([.8, .65, .42], [0, .002, -27], 2, .004, 43); // path to the Frost Forest
   for (let i = 0; i < 600; i++) {
@@ -57,10 +57,6 @@ function buildForest() {
     for (let k = 0; k < 4; k++) g.cyl(leaf, [x, 1.4 + k * h * .2, z], 2.9 - k * .55, 0, h * .42, 10);
   }
   for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283; g.cyl([.45, .62, .78], [Math.cos(a) * 158, -1, Math.sin(a) * 158 - 30], 30, 0, 22 + r() * 22, 8); }
-  for (let i = 0; i < 28; i++) {
-    const x = r() * 150 - 75, y = 15 + r() * 7, z = r() * 180 - 110;
-    for (let k = 0; k < 4; k++) g.ball([1, 1, 1], [x + k * 1.1, y + (k % 2) * .4, z], 1.1 + (k % 2) * .4, .8, 1, 7);
-  }
   // Frost Forest gate, mirror frame and leaderboard posts
   for (const x of [-11.5, 11.5]) g.cyl(ICE, [x, 0, -48.7], .35, .3, 5, 8).ball(SNOW, [x, 5.1, -48.7], .5);
   g.box(ICE, [0, 4.8, -48.7], 23, .35, .35);
@@ -651,14 +647,15 @@ function monkey(items, p, held, isMe, phase = 0) {
   if (holding) items.push([isMe ? logFor(hands[1].value) : logMesh, M.trs(p.slice(14, 17))]);
 }
 function scene() {
-  const now = performance.now(), items = [[forest, M.trs([0, 0, 0])]];
-  for (const t of trees) {
+  const now = performance.now(), away = inMode() || inVent(me.pos[0]), items = away ? [] : [[forest, M.trs([0, 0, 0])]];
+  for (const t of away ? [] : trees) {
+    const far = Math.hypot(t.x - head.p[0], t.z - head.p[2]) > 30;
     const falling = t.hp <= 0 && now - t.fall < 1400;
     if (t.hp <= 0) items.push([stumpMesh, M.trs([t.x, 0, t.z])]);
     if (t.hp > 0 || falling) {
       const k = falling ? ((now - t.fall) / 1400) ** 2 * 1.55 : now - t.shake < 250 ? Math.sin(now / 25) * .025 : 0;
       if (t.gold && t.hp > 0) sparkle(items, [t.x, .3, t.z], 1.1, 5, 22, 2.2);
-      items.push([t.gold ? goldTreeMesh : trees3[t.kind], M.trs([t.x, falling ? .3 : 0, t.z], Q.axis(1, 0, 0, k))]);
+      items.push([t.gold ? goldTreeMesh : (far ? farTrees : trees3)[t.kind], M.trs([t.x, falling ? .3 : 0, t.z], Q.axis(1, 0, 0, k))]);
     }
     if (t.hp > 0 && t.hp < t.max && t.notch) {
       const n = V.norm([t.notch[0] - t.x, 0, t.notch[2] - t.z]), s = .5 + 2 * (t.max - t.hp) / t.max;
@@ -717,8 +714,9 @@ function scene() {
   }
   modeScene(items, labels);
   extrasScene(items, labels);
+  sceneryScene(items);
   const dusk = Math.abs(head.p[0]) < 70 ? Math.max(0, Math.min(1, (-head.p[2] - 88) / 14)) : 0;
-  R.sky = [.55, .82, .98].map((c, i) => c + ([.07, .06, .15][i] - c) * dusk);
+  setEnvironment(dusk);
   return [items, labels, mirror];
 }
 
@@ -797,7 +795,9 @@ vrBtn.onclick = async () => {
   audio = audio || new AudioContext();
   session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
   await gl.makeXRCompatible();
-  session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl, { stencil: true }) });
+  const layer = new XRWebGLLayer(session, gl, { stencil: true });
+    if ('fixedFoveation' in layer) layer.fixedFoveation = .7; // a little less detail at the very edges, for a smoother frame rate
+    session.updateRenderState({ baseLayer: layer });
   refSpace = await session.requestReferenceSpace('local-floor');
   session.onend = () => { session = null; gl.bindFramebuffer(gl.FRAMEBUFFER, null); requestAnimationFrame(flatFrame); };
   lift = null; lastT = performance.now(); session.requestAnimationFrame(xrFrame);

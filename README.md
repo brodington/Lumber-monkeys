@@ -37,4 +37,4 @@ Playing alone, a robot monster chases you.
 - Coins and bag count show above your left hand
 
 ## Files
-game.js (gameplay), mode.js (Monster Tag), world.js (trees and logs rules), engine.js (graphics), server.js (multiplayer), extras.js (staff hats, fingers, names, Dark Forest monster, vents)
+game.js (gameplay), mode.js (Monster Tag), world.js (trees and logs rules), engine.js (graphics), server.js (multiplayer), extras.js (staff hats, fingers, names, Dark Forest monster, vents), scenery.js (sky, lighting, camp decorations)

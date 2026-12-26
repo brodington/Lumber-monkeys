@@ -49,7 +49,7 @@ class Geo {
   tri(a, b, c, col, p, q, normals) {
     const pts = [a, b, c].map(v => V.add(Q.rot(q, v), p));
     const flat = V.norm(V.cross(V.sub(pts[1], pts[0]), V.sub(pts[2], pts[0])));
-    const mat = materialOf(col);
+    const mat = this.mat ?? materialOf(col);
     pts.forEach((v, i) => this.v.push(...v, ...(normals ? V.norm(Q.rot(q, normals[i])) : flat), ...col, mat));
   }
   // cylinder along +Y from y=0 to h; r1 = 0 makes a cone. Sides are shaded smoothly.
@@ -104,36 +104,63 @@ class Renderer {
       gl.linkProgram(p); return p;
     };
     this.solid = prog(
-      `attribute vec3 p,n,c; attribute float t; uniform mat4 vp,m; varying vec3 col,q; varying float fog, wz, wx, lit, mat;
-       void main(){ vec4 w=m*vec4(p,1.); wz=w.z; wx=w.x; vec3 N=normalize(mat3(m)*n);
-       lit=.62+.45*max(dot(N,normalize(vec3(.4,.9,.3))),0.)+.08*N.y; col=c; mat=t;
-       q=p*vec3(length(m[0].xyz),length(m[1].xyz),length(m[2].xyz)); gl_Position=vp*w; fog=clamp((gl_Position.w-18.)/45.,0.,.85); }`,
+      `attribute vec3 p,n,c; attribute float t; uniform mat4 vp,m; uniform float time; varying vec3 col,q,nrm,raw,wp; varying float mat;
+       void main(){ vec4 w=m*vec4(p,1.); raw=n;
+       if(t>.5&&t<1.5){ float a=clamp(p.y-.1,0.,5.)*.006; w.x+=sin(time*1.6+w.x*.7+w.z*.5+w.y)*a; w.z+=cos(time*1.3+w.z*.8)*a*.7; } // breeze
+       nrm=mat3(m)*n; col=c; mat=t; wp=w.xyz;
+       q=p*vec3(length(m[0].xyz),length(m[1].xyz),length(m[2].xyz)); gl_Position=vp*w; }`,
       `#ifdef GL_FRAGMENT_PRECISION_HIGH
        precision highp float;
        #else
        precision mediump float;
        #endif
-       varying vec3 col,q; varying float fog, wz, wx, lit, mat; uniform float clipZ; uniform vec3 sky;
+       varying vec3 col,q,nrm,raw,wp; varying float mat;
+       uniform float clipZ, time, stars, cloudiness; uniform vec2 fogRange; uniform vec3 eye, sky, zenith, sunDir, sunCol, ambUp, ambDown;
+       uniform vec4 lamps[4]; uniform vec3 lampCols[4];
        float hash(vec3 p){ p=fract(p*.3183+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
        float noise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
          return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x), mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
                     mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x), mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y), f.z); }
-       void main(){ if(wz>clipZ) discard;
-         if(mat>4.5){ gl_FragColor=vec4(col,1.); return; }
+       void main(){ if(wp.z>clipZ) discard;
+         if(mat>6.5&&mat<7.5){ // the sky
+           vec3 d=normalize(raw); float up=max(d.y,0.);
+           vec3 c=mix(sky,zenith,pow(up,.55));
+           float s=max(dot(d,sunDir),0.); c+=sunCol*(smoothstep(.9990,.9994,s)*1.6+pow(s,12.)*.28);
+           if(stars>0.) c+=vec3(stars)*step(.994,hash(floor(d*130.)))*smoothstep(.05,.3,d.y);
+           if(d.y>0.){ vec3 u=vec3(d.xz/(d.y+.22)*1.7+time*.006, 0.);
+             float n=noise(u)*.55+noise(u*2.3+4.)*.3+noise(u*5.1+9.)*.15;
+             c=mix(c, mix(sky,vec3(1.),.75)*(.35+sunCol*1.3), smoothstep(.52,.78,n)*cloudiness*smoothstep(0.,.18,d.y)); }
+           gl_FragColor=vec4(c,1.); return; }
+         float dist=length(wp-eye), fog=clamp((dist-fogRange.x)/fogRange.y,0.,.92);
+         if(mat>5.5&&mat<6.5){ // soft shadows and glows
+           gl_FragColor=vec4(col, raw.y*(1.-smoothstep(0.,1.,length(raw.xz)))*(1.-fog)); return; }
+         if(mat>4.5&&mat<5.5){ gl_FragColor=vec4(col,1.); return; }
+         vec3 N=normalize(nrm), V=normalize(eye-wp);
+         if(mat>7.5){ // water
+           vec2 a=wp.xz*1.3+vec2(time*.35,time*.22), b=wp.xz*3.1-vec2(time*.3,-time*.4);
+           float n=noise(vec3(a,0.))*.6+noise(vec3(b,1.))*.4;
+           vec3 c=mix(col*.75, mix(sky,zenith,.5), .25+.5*(1.-max(V.y,0.)))+vec3(.5)*smoothstep(.68,.8,n);
+           gl_FragColor=vec4(mix(c*(.45+.55*ambUp+.3*sunCol),sky,fog),1.); return; }
          float d; vec3 tint=vec3(1.);
          // each octave is turned a different way, so the noise doesn't line up into squares
          mat3 turn=mat3(.00,.80,.60, -.80,.36,-.48, -.60,-.48,.64);
          vec3 r=turn*q, s=turn*r;
          if(mat<.5) d=(noise(r*38.)-.5)*.09;
          else if(mat<1.5){ d=(noise(r*11.)-.5)*.2+(noise(s*27.)-.5)*.16+(noise(r*2.3)-.5)*.18;
-           tint=mix(vec3(.93,1.,.9),vec3(1.13,1.04,.82),smoothstep(.35,.7,noise(s*.45))); }
+           tint=mix(vec3(.93,1.,.9),vec3(1.13,1.04,.82),smoothstep(.35,.7,noise(s*.45)));
+           if(N.y>.9&&wp.y<.02) tint*=.82+.36*noise(vec3(wp.xz*.16,3.)); } // meadow patches
          else if(mat<2.5) d=(noise(q*vec3(19.,3.,19.))-.5)*.34+(noise(r*31.)-.5)*.14+(noise(s*5.)-.5)*.14;
          else if(mat<3.5) d=sin(length(q.xz)*90.+noise(r*6.)*5.)*.05+(noise(s*22.)-.5)*.1;
          else d=(noise(r*5.)-.5)*.2+(noise(s*19.)-.5)*.14;
-         d*=1.-clamp((1./gl_FragCoord.w-8.)/22.,0.,.75); // calmer far away, so it doesn't shimmer
-         vec3 shade=col*tint*lit*(1.+d);
-         float dark=smoothstep(92.,106.,-wz)*step(abs(wx),70.); // the Dark Forest
-         shade*=mix(vec3(1.),vec3(.4,.38,.58),dark);
+         d*=1.-clamp((dist-8.)/22.,0.,.75); // calmer far away, so it doesn't shimmer
+         vec3 light=mix(ambDown,ambUp,N.y*.5+.5)+sunCol*max(dot(N,sunDir),0.);
+         for(int i=0;i<4;i++){ vec3 L=lamps[i].xyz-wp; float l=length(L), k=max(1.-l/max(lamps[i].w,.001),0.);
+           light+=lampCols[i]*k*k*(.45+.55*max(dot(N,L/max(l,.001)),0.)); }
+         vec3 shade=col*tint*light*(1.+d);
+         float rim=1.-max(dot(N,V),0.); shade+=sky*rim*rim*rim*.16*step(wp.y,9.)*(1.-step(.95,abs(N.y)));
+         float dark=smoothstep(92.,106.,-wp.z)*step(abs(wp.x),70.); // the Dark Forest
+         shade*=mix(vec3(1.),vec3(.45,.42,.64),dark);
+         shade=mix(vec3(dot(shade,vec3(.3,.6,.1))),shade,1.12); // richer colour
          gl_FragColor=vec4(mix(shade,sky,fog),1.); }`);
     this.text = prog(
       `attribute vec2 p; uniform mat4 vp,m; varying vec2 uv;
@@ -143,12 +170,17 @@ class Renderer {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-.5, -.5, .5, -.5, -.5, .5, .5, .5]), gl.STATIC_DRAW);
     gl.enable(gl.DEPTH_TEST);
     this.sky = [.55, .82, .98];
+    this.eye = [0, 1.3, 0];
+    this.env = { zenith: [.24, .5, .92], sun: [.55, .47, .32], dir: V.norm([.45, .75, .35]), up: [.66, .72, .84], down: [.5, .45, .4],
+      fog: [28, 75], stars: 0, clouds: 1, lamps: [] };
   }
   mesh(geo) {
     const gl = this.gl, buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.v), gl.STATIC_DRAW);
     return { buf, count: geo.v.length / 10 };
   }
+  // a soft see-through mesh: shadows and glows
+  soft(geo) { const m = this.mesh(geo); m.blend = true; return m; }
   label(w, h, ch = 256) {
     const gl = this.gl, c = document.createElement('canvas'); c.width = 512; c.height = ch;
     const tex = gl.createTexture();
@@ -190,12 +222,20 @@ class Renderer {
     const uc = gl.getUniformLocation(p, 'clipZ'), uvp = gl.getUniformLocation(p, 'vp');
     const paint = list => {
       for (const [mesh, m] of list) {
+        if (mesh.blend) continue;
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
         used[0] = attr(p, 'p', 3, 40, 0); used[1] = attr(p, 'n', 3, 40, 12); used[2] = attr(p, 'c', 3, 40, 24); used[3] = attr(p, 't', 1, 40, 36);
         gl.uniformMatrix4fv(um, false, m); gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
       }
     };
-    gl.uniform3fv(gl.getUniformLocation(p, 'sky'), this.sky);
+    const E = this.env, loc = n => gl.getUniformLocation(p, n);
+    for (const [n, v] of [['sky', this.sky], ['eye', this.eye], ['zenith', E.zenith], ['sunDir', E.dir], ['sunCol', E.sun], ['ambUp', E.up], ['ambDown', E.down]])
+      gl.uniform3fv(loc(n), v);
+    gl.uniform2fv(loc('fogRange'), E.fog); gl.uniform1f(loc('stars'), E.stars); gl.uniform1f(loc('cloudiness'), E.clouds);
+    gl.uniform1f(loc('time'), performance.now() / 1000 % 3600);
+    const lamps = new Float32Array(16), cols = new Float32Array(12);
+    E.lamps.slice(0, 4).forEach((l, i) => { lamps.set([...l.p, l.r], i * 4); cols.set(l.c, i * 3); });
+    gl.uniform4fv(loc('lamps[0]'), lamps); gl.uniform3fv(loc('lampCols[0]'), cols);
     gl.uniform1f(uc, 1e6); paint(items);
     if (mirror) {
       const pane = [[mirror.pane, M.trs([0, 0, 0])]];
@@ -210,6 +250,14 @@ class Renderer {
       gl.uniformMatrix4fv(uvp, false, M.mul(vp, flip)); gl.uniform1f(uc, mirror.z); paint(mirror.items);
       gl.disable(gl.STENCIL_TEST); gl.uniformMatrix4fv(uvp, false, vp);
     }
+    // see-through things go last
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    for (const [mesh, m] of items) if (mesh.blend) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+      used[0] = attr(p, 'p', 3, 40, 0); used[1] = attr(p, 'n', 3, 40, 12); used[2] = attr(p, 'c', 3, 40, 24); used[3] = attr(p, 't', 1, 40, 36);
+      gl.uniformMatrix4fv(um, false, m); gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    }
+    gl.disable(gl.BLEND); gl.depthMask(true);
     used.forEach(a => gl.disableVertexAttribArray(a));
     p = this.text; gl.useProgram(p);
     gl.uniformMatrix4fv(gl.getUniformLocation(p, 'vp'), false, vp);
