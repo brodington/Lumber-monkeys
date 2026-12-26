@@ -115,6 +115,17 @@
       this.phase = 'vote'; this.ends = this.voteEnds = Date.now() + VOTE_MS;
       for (const m of this.members.values()) { m.vote = -1; m.it = m.playing = false; }
     }
+    choose(id) {
+      const m = this.members.get(id);
+      if (!m) return;
+      if (this.phase !== 'play') { this.chosen = id; return; }
+      for (const o of this.members.values()) o.it = false;
+      m.it = m.playing = true;
+      if (this.members.size > 1) this.check();
+      this.changed();
+    }
+    forceStart() { if (this.phase === 'vote') { this.ends = 0; this.tick(); } }
+    forceEnd() { if (this.phase === 'play') { this.finish('Round ended'); this.changed(); } }
     startPlay() {
       const counts = [0, 0, 0];
       for (const m of this.members.values()) if (m.vote >= 0) counts[m.vote]++;
@@ -125,7 +136,9 @@
       all.forEach(m => { m.playing = true; m.it = false; });
       const wanting = all.filter(m => m.wants), pool = wanting.length ? wanting : all;
       // alone: you're the monster only if you asked to be, otherwise a robot monster chases you
-      if (all.length > 1 || wanting.length) pool[Math.floor(Math.random() * pool.length)].it = true;
+      const chosen = this.members.get(this.chosen); this.chosen = null; // picked by the developer for this round
+      if (chosen) chosen.it = true;
+      else if (all.length > 1 || wanting.length) pool[Math.floor(Math.random() * pool.length)].it = true;
     }
     canHunt(by, target) {
       const a = this.members.get(by), b = this.members.get(target);

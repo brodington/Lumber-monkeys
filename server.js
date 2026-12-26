@@ -3,7 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const World = require('./world.js'), { MonsterGame } = World;
 const DEV_CODE = (process.env.DEV_CODE || '').trim().toUpperCase(); // secret, set on your host
 const PORT = process.env.PORT || 3000;
-const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js', '/mode.js': 'mode.js', '/extras.js': 'extras.js', '/scenery.js': 'scenery.js', '/sound.js': 'sound.js' };
+const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js', '/mode.js': 'mode.js', '/extras.js': 'extras.js', '/scenery.js': 'scenery.js', '/sound.js': 'sound.js', '/menu.js': 'menu.js' };
 const mods = new Set(); // moderators' private device ids, kept until the server restarts
 const rooms = new Map(), boards = new Map(); // leaderboards last until the server restarts
 function sendBoard(room) {
@@ -55,6 +55,7 @@ function onMessage(room, me, m) {
     }
   } else if (m.t === 'pose' && Array.isArray(m.p) && m.p.length === 28 && m.p.every(Number.isFinite)) {
     m.p[25] = !m.p[25] ? 0 : me.dev ? 2 : mods.has(me.uid) ? 1 : 0; // only the server decides who is staff
+    if (m.p[23] === -1 && !me.dev) m.p[23] = 0; // only the developer can turn invisible
     me.pose = m.p;
     room.players.forEach(p => { if (p !== me) send(p, { t: 'pose', id: me.id, p: m.p }); });
   } else if (m.t === 'dev' && typeof m.code === 'string') {
@@ -62,6 +63,14 @@ function onMessage(room, me, m) {
     me.lastTry = Date.now();
     me.dev = !!DEV_CODE && m.code.trim().toUpperCase() === DEV_CODE;
     send(me, { t: 'dev', ok: me.dev, set: !!DEV_CODE });
+  } else if (m.t === 'admin') {
+    if (!me.dev) return;
+    const other = room.players.get(m.id);
+    if (m.cmd === 'gift' && other && Number.isInteger(m.n)) send(other, { t: 'gift', coins: Math.max(1, Math.min(100000, m.n)) });
+    else if (m.cmd === 'bring' && other && me.pose) send(other, { t: 'goto', p: [me.pose[0], me.pose[2] + .8] });
+    else if (m.cmd === 'it') room.game.choose(m.id);
+    else if (m.cmd === 'start') room.game.forceStart();
+    else if (m.cmd === 'end') room.game.forceEnd();
   } else if (m.t === 'mod' && typeof m.name === 'string') {
     if (!me.dev) return;
     room.players.forEach(p => {

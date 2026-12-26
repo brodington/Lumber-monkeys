@@ -268,7 +268,7 @@ function stretchedHead(id, hp) {
   const d = V.sub(at, hp), l = V.len(d);
   return l > 1.3 ? V.add(hp, V.mul(d, 1.3 / l)) : at.slice();
 }
-const monsterFor = id => { const m = memberOf(id); return m && (game.phase === 'vote' || m[3]) ? m[1] : -1; };
+const monsterFor = id => { const m = memberOf(id); return m && game.phase === 'play' && m[3] ? m[1] : -1; };
 
 function teleport(x, z) {
   const off = Q.rot(yawQ(me.yaw), head.local);

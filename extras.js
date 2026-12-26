@@ -260,6 +260,6 @@ function extrasScene(items, labels) {
   }
   for (const [id, o] of others) {
     const tag = nameTag(id);
-    if (tag && o.show) labels.push([tag, M.trs(V.add(o.show.slice(0, 3), [0, monsterFor(id) >= 0 ? .75 : .6, 0]), yawQ(facing(head.q)))]);
+    if (tag && o.show && o.p[23] !== -1) labels.push([tag, M.trs(V.add(o.show.slice(0, 3), [0, monsterFor(id) >= 0 ? .75 : .6, 0]), yawQ(facing(head.q)))]);
   }
 }

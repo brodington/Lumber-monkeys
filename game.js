@@ -1,6 +1,8 @@
 const canvas = document.getElementById('c'), statusEl = document.getElementById('status'), vrBtn = document.getElementById('vr');
 const R = new Renderer(canvas), gl = R.gl;
 const UP = [0, 1, 0];
+const cheats = { fly: false, noclip: false, speed: false, jump: false, invisible: false };
+const cheat = k => isDev && cheats[k];
 const stretches = new Map(); // victim id -> the monster hand that has their head
 let holdSent = '';
 const POND = [17, -15], POND_R = 5, POND_DEPTH = 2.6, WATER = -.15; // the swimming pond
@@ -17,9 +19,9 @@ const EYE = .78, ARMS = 1.15, MONSTER_ARMS = 1.9, JUMP = 1.5, TOP_SPEED = 8;
 const SLAP = 2.6, BOUNCE = 1.6;
 const TOOLS = [
   { name: 'Starter Axe', price: 0, dmg: 1, head: [.62, .66, .72] },
-  { name: 'Iron Axe', price: 30, dmg: 2, head: [.28, .34, .46] },
-  { name: 'Gold Axe', price: 90, dmg: 3, head: [1, .8, .1] },
-  { name: 'Chainsaw', price: 200, dmg: 5, saw: true },
+  { name: 'Iron Axe', price: 150, dmg: 2, head: [.28, .34, .46] },
+  { name: 'Gold Axe', price: 500, dmg: 3, head: [1, .8, .1] },
+  { name: 'Chainsaw', price: 1500, dmg: 5, saw: true },
 ];
 const HATS = [
   { name: 'Beanie', price: 0 }, { name: 'No Hat', price: 0 }, { name: 'Party Hat', price: 25 }, { name: 'Top Hat', price: 40 },
@@ -349,6 +351,8 @@ function onMsg(m) {
   else if (m.t === 'staff') { if (m.mod !== isMod) note = m.mod ? 'You are now a moderator!' : 'Moderator removed'; isMod = m.mod; }
   else if (m.t === 'held') heldBy = m.by ? { by: m.by, hand: m.hand } : null;
   else if (m.t === 'beast') beast = m;
+  else if (m.t === 'gift') { coins += m.coins; save(); note = `The developer gave you ${m.coins} coins!`; sfx('coins'); }
+  else if (m.t === 'goto') { if (m.p[0] < 150 && inMode()) leaveMode(); if (m.p[0] > 150 && !inMode()) joinMode(); teleport(m.p[0], m.p[1]); }
   else if (m.t === 'stretch') { if (m.neck >= 0) stretches.set(m.id, { by: m.by, neck: m.neck }); else stretches.delete(m.id); }
   else if (m.t === 'caught') onCaught(m.id);
   else if (m.t === 'left') others.delete(m.id);
@@ -457,7 +461,10 @@ function collide(p, rad) {
 // A hand that touches something sticks there, so moving your arm moves your body.
 function locomote(dt, local) {
   if (frozen()) { me.vel = [0, 0, 0]; me.history = []; return; } // monster's countdown
-  if (scareMove() || carried() || swim(dt, local)) return;
+  if (scareMove() || carried()) return;
+  if (cheat('fly')) return fly(dt);
+  if (swim(dt, local)) return;
+  const boost = cheat('speed') ? 1.7 : 1, spring = cheat('jump') ? 1.7 : 1;
   const start = me.pos.slice();
   me.vel[1] -= 9.8 * dt;
   if (!hands.some(h => h.anchor)) me.pos = V.add(me.pos, V.mul(me.vel, dt));
@@ -482,6 +489,7 @@ function locomote(dt, local) {
         const slide = V.add(swingV, V.mul(hit.n, into));
         let v = V.add(V.mul(hit.n, Math.min(6, into * BOUNCE)), V.mul(slide, -1));
         if (V.len(v) > TOP_SPEED) v = V.mul(V.norm(v), TOP_SPEED);
+        v = [v[0] * boost, v[1] * spring, v[2] * boost];
         me.vel = v; me.history = []; h.cool = .25; bounced = true; sfx('jump'); sfx(surfaceAt(hit.p), { at: hit.p });
         return;
       }
@@ -497,7 +505,7 @@ function locomote(dt, local) {
     const raw = V.len(v); // only real pushes get the jump boost; small moves don't make you glide
     v = V.mul(v, raw > 2 ? JUMP : raw < .7 ? 0 : 1);
     const speed = V.len(v); if (speed > TOP_SPEED) v = V.mul(v, TOP_SPEED / speed);
-    me.vel = v;
+    me.vel = [v[0] * boost, v[1] > 0 ? v[1] * spring : v[1], v[2] * boost];
   } else me.history = [];
   // body
   const h = V.add(me.pos, Q.rot(yawQ(me.yaw), head.local));
@@ -593,6 +601,7 @@ function gameplay(dt) {
   listen();
   modeUpdate(dt);
   extrasUpdate(dt);
+  menuUpdate(dt);
   footsteps();
   ambience();
   shredTimer -= dt;
@@ -615,7 +624,7 @@ function gameplay(dt) {
   effects = effects.filter(e => e.life > 0);
   if (performance.now() - lastSend > 66) {
     lastSend = performance.now();
-    send({ t: 'pose', p: [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q, hands[0].held || hands[1].held ? -1 : tool, color, hat, mouth, wantStaff ? 1 : 0, hands[0].curl, hands[1].curl].map(v => +v.toFixed(3)) });
+    send({ t: 'pose', p: [...head.p, ...head.q, ...hands[0].p, ...hands[0].q, ...hands[1].p, ...hands[1].q, hands[0].held || hands[1].held ? -1 : tool, color, cheat('invisible') ? -1 : hat, mouth, wantStaff ? 1 : 0, hands[0].curl, hands[1].curl].map(v => +v.toFixed(3)) });
   }
 }
 
@@ -633,6 +642,7 @@ function lowerBody(items, hp, yq, look) {
   for (let i = 0; i < 4; i++) { limb(items, look.limb, tail[i], tail[i + 1], .034 - i * .004); joint(tail[i + 1], .031 - i * .004); }
 }
 function monkey(items, p, held, isMe, phase = 0) {
+  if (!isMe && p[23] === -1) return; // invisible developer
   const hp = p.slice(0, 3), hq = p.slice(3, 7), yq = yawQ(facing(hq));
   const holding = held === true || held === -1, kind = isMe ? tool : held;
   const monster = monsterFor(isMe ? myKey() : p.id), staff = isMe ? myStaff() : p[25], big = monster >= 0 ? 1.45 : 1;
@@ -725,7 +735,7 @@ function scene() {
   let mirror = null;
   if (head.p[2] < MIRROR_Z && Math.hypot(head.p[0] + 11.6, head.p[2]) < 16) { // in the mirror you see your own head too
     const reflected = shared.slice();
-    const self = [...myPose, hands[1].held ? -1 : tool, color, hat, mouth, myStaff(), hands[0].curl, hands[1].curl];
+    const self = [...myPose, hands[1].held ? -1 : tool, color, cheat('invisible') ? -1 : hat, mouth, myStaff(), hands[0].curl, hands[1].curl];
     self.id = myKey();
     self.mirror = true;
     monkey(reflected, self, hands[1].held ? -1 : tool, false);
@@ -736,6 +746,7 @@ function scene() {
   modeScene(items, labels);
   extrasScene(items, labels);
   sceneryScene(items);
+  menuScene(labels);
   const dusk = Math.abs(head.p[0]) < 70 ? Math.max(0, Math.min(1, (-head.p[2] - 88) / 14)) : 0;
   setEnvironment(dusk);
   return [items, labels, mirror];
@@ -767,6 +778,9 @@ function xrFrame(t, frame) {
     const p = pose.transform.position, o = pose.transform.orientation;
     local[i] = { p: V.add(head.local, V.mul([p.x - vp.x, p.y - vp.y, p.z - vp.z], bigMe() ? MONSTER_ARMS : ARMS)), q: [o.x, o.y, o.z, o.w] }; pads[i] = src.gamepad;
   }
+  // B or Y opens the developer menu; the left stick flies
+  [0, 1].forEach(i => { const b = !!pads[i]?.buttons[5]?.pressed; if (b && !hands[i].menuKey) toggleMenu(); hands[i].menuKey = b; });
+  flyStick.x = pads[0]?.axes[2] || 0; flyStick.y = pads[0]?.axes[3] || 0; flyStick.up = 0;
   // right stick: snap turn around your head
   const x = pads[1]?.axes[2] || 0;
   if (Math.abs(x) > .7 && !turned) {
@@ -828,6 +842,7 @@ vrBtn.onclick = async () => {
 const keys = {}; let pitch = -.1, swing = 0, dragged = 0;
 addEventListener('keydown', e => {
   if (e.target === nameEl) return;
+  if (e.code === 'KeyM' && !e.repeat) toggleMenu();
   keys[e.code] = true;
   if (e.code === 'KeyE' && !e.repeat) { const h = hands[0]; if (press([head.p[0], 1, head.p[2]], 1.7)) return; if (h.held) release(h); else if (!shop([head.p[0], .9, head.p[2]], 1.6)) grab(h); }
 });
@@ -848,6 +863,7 @@ function flatFrame(t) {
   me.vel = [move[0], me.vel[1] - (me.pos[1] < -.3 && inPool(head.p) ? 0 : 9.8 * dt), move[2]];
   if (keys.Space && me.pos[1] === 0) me.vel[1] = 4;
   if (keys.Space && me.pos[1] < -.3) me.vel[1] = 4.5;
+  flyStick.x = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); flyStick.y = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0); flyStick.up = keys.Space ? 1 : 0;
   locomote(dt, [null, null]);
   step(dt);
   const at = v => V.add(head.p, Q.rot(head.q, v));

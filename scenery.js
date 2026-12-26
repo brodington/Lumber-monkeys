@@ -188,7 +188,7 @@ function drifting(items, n, centre, spread, mesh, size, glow) {
 function sceneryScene(items) {
   const t = performance.now() / 1000;
   if (!inMode()) items.push([skyDome, M.trs(head.p, undefined, [150, 150, 150])]); // the arenas have roofs
-  for (const [, o] of others) if (o.show) items.push([monkeyShadow, M.trs([o.show[0], .028, o.show[2]], undefined, [.45, 1, .45])]);
+  for (const [, o] of others) if (o.show && o.p[23] !== -1) items.push([monkeyShadow, M.trs([o.show[0], .028, o.show[2]], undefined, [.45, 1, .45])]);
   if (inVent(me.pos[0])) return;
   if (inMode()) {
     const i = zoneIndex(me.pos), zone = ZONES[i];
