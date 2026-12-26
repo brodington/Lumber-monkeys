@@ -42,7 +42,7 @@ let wet = false;
 function swim(dt, local) {
   const top = V.add(me.pos, Q.rot(yawQ(me.yaw), head.local));
   const water = me.pos[1] < -.3 && inPool(top);
-  if (water && !wet) { beep(220, .25, 'sine', .3); beep(520, .12, 'triangle', .15); }
+  if (water && !wet) { sfx('splash'); }
   if (!water && me.pos[1] > -.05) wet = false;
   if (!water) return false;
   wet = true;
@@ -58,7 +58,7 @@ function swim(dt, local) {
     h.prevRel = rel;
     if (hand(i)[1] > WATER + .15 || V.len(push) < .35) return;
     me.vel = V.sub(me.vel, V.mul(push, dt * 3.4)); // push water one way, go the other
-    if (V.len(push) > 1.4 && Math.random() < dt * 4) beep(180 + Math.random() * 120, .1, 'sine', .12);
+    if (V.len(push) > 1.4 && Math.random() < dt * 4) sfx('stroke', { at: hand(i) });
   });
   me.vel = V.mul(me.vel, Math.exp(-1.6 * dt));
   me.vel[1] += (WATER + .25 - head.local[1] - me.pos[1]) * 3.2 * dt; // you float with your head just above water

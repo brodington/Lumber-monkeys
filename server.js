@@ -3,7 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const World = require('./world.js'), { MonsterGame } = World;
 const DEV_CODE = (process.env.DEV_CODE || '').trim().toUpperCase(); // secret, set on your host
 const PORT = process.env.PORT || 3000;
-const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js', '/mode.js': 'mode.js', '/extras.js': 'extras.js', '/scenery.js': 'scenery.js' };
+const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js', '/mode.js': 'mode.js', '/extras.js': 'extras.js', '/scenery.js': 'scenery.js', '/sound.js': 'sound.js' };
 const mods = new Set(); // moderators' private device ids, kept until the server restarts
 const rooms = new Map(), boards = new Map(); // leaderboards last until the server restarts
 function sendBoard(room) {

@@ -24,7 +24,7 @@ Playing alone, a robot monster chases you.
 
 ## Newer features
 - Developer: touch a name on the leaderboard to make or remove a moderator (resets when the server restarts).
-- Developer and moderators: the grate behind the tool shop leads to the vents; a stand beside the hat shop takes the staff hat off and on.
+- Developer and moderators: grates behind the tool shop, at camp, in the Frost Forest and in the Dark Forest lead into the vents and back out; a stand beside the hat shop takes the staff hat off and on.
 - Dark Forest: past the Frost Forest, level 10, logs worth 20.
 - Monster mode: GRIP to hold a monkey, grab with both hands and pull apart.
 
@@ -40,4 +40,4 @@ Playing alone, a robot monster chases you.
 - Coins and bag count show above your left hand
 
 ## Files
-game.js (gameplay), mode.js (Monster Tag), world.js (trees and logs rules), engine.js (graphics), server.js (multiplayer), extras.js (staff hats, fingers, names, Dark Forest monster, vents), scenery.js (sky, lighting, camp decorations)
+game.js (gameplay), mode.js (Monster Tag), world.js (trees and logs rules), engine.js (graphics), server.js (multiplayer), extras.js (staff hats, fingers, names, Dark Forest monster, vents), scenery.js (sky, lighting, camp decorations), sound.js (sound effects and background sounds)

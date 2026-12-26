@@ -64,7 +64,7 @@ function touchBoard(h) {
     const i = Math.round((py - 205) / gap + (lines - 1) / 2) - 1;
     if (i >= 0 && i < board.length) row = i;
   }
-  if (row >= 0 && h.row !== row) { send({ t: 'mod', name: board[row].name }); beep(900, .15, 'triangle'); }
+  if (row >= 0 && h.row !== row) { send({ t: 'mod', name: board[row].name }); sfx('equip'); }
   h.row = row;
 }
 
@@ -125,7 +125,7 @@ function onCaught(id) {
   if (scare) return;
   scare = { t: 0, at: performance.now(), from: me.pos.slice() };
   hands.forEach(h => { release(h); h.anchor = null; });
-  for (const [delay, f] of [[0, 900], [120, 1300], [260, 700], [500, 1100]]) setTimeout(() => beep(f, .5, 'sawtooth', .28), delay);
+  sfx('scare', { vol: 1.3 });
 }
 // you get picked up, slammed down, and wake up back at camp
 function scareMove() {
@@ -133,7 +133,7 @@ function scareMove() {
   const t = scare.t = (performance.now() - scare.at) / 1000, floor = 0;
   const y = t < .9 ? floor : t < 2 ? (t - .9) / 1.1 * 2.4 : Math.max(0, 2.4 - (t - 2) * 14);
   me.pos = [scare.from[0], y, scare.from[2]]; me.vel = [0, 0, 0];
-  if (t > 2.2 && !scare.thud) { scare.thud = true; beep(55, .6, 'square', .4); }
+  if (t > 2.2 && !scare.thud) { scare.thud = true; sfx('slam'); }
   if (t > 2.8) { scare = null; teleport(0, 2); }
   return true;
 }
@@ -228,12 +228,12 @@ function ventUpdate(dt) {
   else if (ventArmed && (inside || (isStaff() && !inMode()))) {
     ventArmed = false;
     if (inside) teleport(...port.at); else { me.yaw = 0; teleport(VENT.x, port.z); }
-    hands.forEach(h => h.cool = .3); beep(inside ? 600 : 140, .4, inside ? 'triangle' : 'sawtooth', .2);
+    hands.forEach(h => h.cool = .3); sfx('hatch');
     return;
   }
   if (inside && boostCool <= 0 && me.pos[1] < .5 && BOOSTS.some(z => flat(VENT.x, z) < 1.3)) { // launches the way you're facing
     const dir = Math.cos(facing(head.q)) > 0 ? -1 : 1;
-    me.vel = [0, 3, dir * 9]; boostCool = .8; hands.forEach(h => { h.anchor = null; h.cool = .35; }); beep(250, .4, 'sawtooth', .2);
+    me.vel = [0, 3, dir * 9]; boostCool = .8; hands.forEach(h => { h.anchor = null; h.cool = .35; }); sfx('boost');
   }
 }
 
@@ -243,7 +243,7 @@ function extrasUpdate(dt) {
   for (const h of hands) {
     touchBoard(h);
     const near = isStaff() && V.len(V.sub(h.p, STAFF_STAND)) < .45;
-    if (near && !h.staff) { wantStaff = !wantStaff; beep(1100, .15, 'triangle'); }
+    if (near && !h.staff) { wantStaff = !wantStaff; sfx('equip'); }
     h.staff = near;
   }
 }

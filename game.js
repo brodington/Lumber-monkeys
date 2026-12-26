@@ -276,7 +276,7 @@ const levelOf = xp => Math.floor((1 + Math.sqrt(1 + xp / 5)) / 2);
 const announce = () => { send({ t: 'me', name: myName, xp, uid }); if (world) board = [{ name: myName, xp }]; };
 function addXp(n) {
   const before = levelOf(xp); xp += n; save(); announce();
-  if (levelOf(xp) > before) [500, 700, 1000].forEach((f, i) => setTimeout(() => beep(f, .2, 'triangle'), i * 120));
+  if (levelOf(xp) > before) sfx('levelUp');
 }
 const me = { pos: [0, 0, 0], yaw: 0, vel: [0, 0, 0], history: [] };
 const mkHand = () => ({ p: [0, 1, 0], q: I, anchor: null, normal: null, grip: false, held: null, prevTip: null, button: null, victim: null, piece: null, curl: 0, row: -1, staff: false, prevRel: null, cool: 0, press: false, key: null, tapped: false });
@@ -293,7 +293,7 @@ KEYS.push({ id: 'DEL', x: .7, y: 4 / 6, w: .3, h: 1 / 6 }, { id: 'NAME', x: 0, y
   { id: 'ROOM', x: .3, y: 5 / 6, w: .3, h: 1 / 6 }, { id: 'CODE', x: .6, y: 5 / 6, w: .18, h: 1 / 6 }, { id: 'ENTER', x: .78, y: 5 / 6, w: .22, h: 1 / 6 });
 let editing = 'NAME', draft = null, note = 'Tap NAME or ROOM, type, then ENTER';
 function pressKey(id) {
-  beep(700, .05, 'square', .06);
+  sfx('key');
   if (id.startsWith('color')) { color = +id.slice(5); note = 'Color changed!'; try { localStorage.setItem('color', color); } catch {} }
   else if (id === 'NAME' || id === 'ROOM') { editing = id; draft = ''; note = `Type a new ${id.toLowerCase()}, then ENTER`; }
   else if (id === 'CODE') { editing = 'CODE'; draft = ''; note = 'Type the developer code'; }
@@ -336,7 +336,7 @@ function onMsg(m) {
   if (m.t === 'welcome') { clearInterval(soloTimer); world = null; note = `Connected to room ${room}`; myId = m.id;
     isDev = false; if (devCode) send({ t: 'dev', code: devCode });
     if (inMode()) leaveMode(); trees = m.trees; logs = new Map(m.logs.map(l => [l.id, l])); statusEl.textContent = 'Online. Friends who open this same link join your forest.'; announce(); }
-  else if (m.t === 'tree') { const t = trees[m.id]; if (m.hp <= 0 && t.hp > 0) t.fall = performance.now(); t.hp = m.hp; if ('gold' in m) t.gold = m.gold; }
+  else if (m.t === 'tree') { const t = trees[m.id]; if (m.hp <= 0 && t.hp > 0) { t.fall = performance.now(); sfx('treeFall', { at: [t.x, 1, t.z], vol: 1.4 }); } t.hp = m.hp; if ('gold' in m) t.gold = m.gold; }
   else if (m.t === 'log') logs.set(m.log.id, m.log);
   else if (m.t === 'logGone') logs.delete(m.id);
   else if (m.t === 'got') { const h = hands.find(h => h.waiting === m.id); if (h) { h.waiting = null; h.held = true; if (!h.grip) release(h); } }
@@ -391,15 +391,7 @@ function joinRoom(code) {
 connect();
 
 // ---------- sound ----------
-let audio = null;
-function beep(freq, dur, type = 'square', vol = .12) {
-  if (!audio) return;
-  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
-  o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq / 2, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur);
-}
-
+let audio = null; // the sounds themselves are in sound.js
 // ---------- microphone: only used to move your mouth, the sound is never sent ----------
 const micBtn = document.getElementById('mic');
 let analyser = null, mouth = 0;
@@ -490,11 +482,11 @@ function locomote(dt, local) {
         const slide = V.add(swingV, V.mul(hit.n, into));
         let v = V.add(V.mul(hit.n, Math.min(6, into * BOUNCE)), V.mul(slide, -1));
         if (V.len(v) > TOP_SPEED) v = V.mul(V.norm(v), TOP_SPEED);
-        me.vel = v; me.history = []; h.cool = .25; bounced = true; beep(160, .1, 'sine', .2);
+        me.vel = v; me.history = []; h.cool = .25; bounced = true; sfx('jump'); sfx(surfaceAt(hit.p), { at: hit.p });
         return;
       }
     }
-    if (!h.anchor) { const c = collide(want, .06); if (c) { me.history = []; h.anchor = c.p; h.normal = c.n; if (V.len(me.vel) > 1.5) beep(120, .06, 'sine'); } }
+    if (!h.anchor) { const c = collide(want, .06); if (c) { me.history = []; h.anchor = c.p; h.normal = c.n; if (V.len(me.vel) > .6) sfx(surfaceAt(c.p), { at: c.p, vol: Math.min(1.2, .3 + V.len(me.vel) / 4) }); } }
     if (h.anchor) moves.push(V.sub(h.anchor, want));
   });
   if (bounced) { hands.forEach(h => h.anchor = null); me.pos = V.add(me.pos, V.mul(me.vel, dt)); }
@@ -548,7 +540,7 @@ function chop(tip) {
   if (performance.now() - lastHit < 350) return false;
   const t = trees.find(t => t.hp > 0 && tip[1] > .1 && tip[1] < 2.6 && Math.hypot(tip[0] - t.x, tip[2] - t.z) < .42);
   if (!t) return false;
-  lastHit = performance.now(); beep(190, .12);
+  lastHit = performance.now(); sfx(TOOLS[tool].saw ? 'saw' : 'chop', { at: tip.slice() });
   t.shake = performance.now(); t.notch = tip.slice();
   for (let i = 0; i < 10; i++) effects.push({ mesh: chipMesh, p: tip.slice(), v: [Math.random() * 3 - 1.5, Math.random() * 3, Math.random() * 3 - 1.5], life: .8 });
   addXp(Math.min(TOOLS[tool].dmg, t.hp));
@@ -560,25 +552,25 @@ function shopHats(point, reach) {
   HATS.forEach((_, k) => { const d = V.len(V.sub(point, hatPos(k))); if (d < best) { best = d; i = k; } });
   if (i < 0) return false;
   if (!ownedHats.includes(i)) {
-    if (coins < HATS[i].price) { beep(90, .2); return true; }
-    coins -= HATS[i].price; ownedHats.push(i); beep(1500, .25, 'triangle');
-  } else beep(600, .1, 'triangle');
+    if (coins < HATS[i].price) { sfx('deny'); return true; }
+    coins -= HATS[i].price; ownedHats.push(i); sfx('buy');
+  } else sfx('button');
   hat = i; save(); return true;
 }
 function shop(point, reach) {
   if (V.len(V.sub(point, BAG_SPOT)) < reach) {
     const next = BAGS[bagLevel + 1];
-    if (!next || coins < next.price) beep(90, .2);
-    else { coins -= next.price; bagLevel++; save(); beep(1500, .25, 'triangle'); }
+    if (!next || coins < next.price) sfx('deny');
+    else { coins -= next.price; bagLevel++; save(); sfx('buy'); }
     return true;
   }
   if (shopHats(point, Math.min(reach, point[0] > 0 ? 1.6 : 0))) return true;
   const i = TOOLS.findIndex((_, i) => V.len(V.sub(point, itemPos(i))) < reach);
   if (i < 0) return false;
   if (!owned.includes(i)) {
-    if (coins < TOOLS[i].price) { beep(90, .2); return true; }
-    coins -= TOOLS[i].price; owned.push(i); beep(1500, .25, 'triangle');
-  } else beep(600, .1, 'triangle');
+    if (coins < TOOLS[i].price) { sfx('deny'); return true; }
+    coins -= TOOLS[i].price; owned.push(i); sfx('buy');
+  } else sfx('button');
   tool = i; save(); return true;
 }
 function grab(h) {
@@ -589,12 +581,12 @@ function grab(h) {
 function release(h) {
   if (!h.held) return;
   h.held = null;
-  if (V.len(V.sub(h.p, bagPos())) < .35 && bag.length < bagMax()) { bag.push(h.value); save(); beep(330, .15, 'triangle'); }
+  if (V.len(V.sub(h.p, bagPos())) < .35 && bag.length < bagMax()) { bag.push(h.value); save(); sfx('bag', { at: h.p }); }
   else if (Math.hypot(h.p[0] - SHREDDER.x, h.p[2] - SHREDDER.z) < 1.1) pay(h.value);
   else send({ t: 'drop', x: h.p[0], z: h.p[2], v: h.value });
 }
 function pay(value = 5) {
-  coins += Math.abs(value); addXp(Math.abs(value)); beep(90, .35, 'sawtooth'); setTimeout(() => beep(1300, .2, 'triangle'), 250);
+  coins += Math.abs(value); addXp(Math.abs(value)); sfx('shred');
   for (let i = 0; i < 5; i++) effects.push({ mesh: coinMesh, p: [0, 1.4, -4.7], v: [Math.random() * 2 - 1, 2.5 + Math.random(), 1 + Math.random()], life: 1.2 });
 }
 function gameplay(dt) {
@@ -602,6 +594,7 @@ function gameplay(dt) {
   modeUpdate(dt);
   extrasUpdate(dt);
   footsteps();
+  ambience();
   shredTimer -= dt;
   if (bag.length > 0 && shredTimer <= 0 && Math.hypot(head.p[0] - SHREDDER.x, head.p[2] - SHREDDER.z) < 1.9) {
     const value = bag.pop(); shredTimer = .45; pay(value);

@@ -300,14 +300,14 @@ function onGame(state) {
   else {
     const a = ARENAS[game.map];
     teleport(a.x + (m[3] ? 0 : (Math.random() * 10 - 5)), a.z + (m[3] ? -25 : 25));
-    beep(m[3] ? 110 : 600, .5, 'sawtooth');
+    sfx(m[3] ? 'roar' : 'horn');
   }
 }
 function joinMode() {
   if (inMode()) return;
   hands.forEach(release); shownRound = '';
   me.yaw = 0; teleport(LOBBY.x, LOBBY.z + 4);
-  sendMode({ t: 'mode', join: true }); beep(500, .3, 'triangle');
+  sendMode({ t: 'mode', join: true }); sfx('join');
 }
 function leaveMode() {
   sendMode({ t: 'mode', join: false });
@@ -335,18 +335,18 @@ function press(point, reach) {
   }
   const hit = buttons().find(b => V.len(V.sub(point, b.p)) < Math.max(b.r, reach || 0));
   if (!hit) return false;
-  beep(800, .1, 'triangle'); hit.act(); return true;
+  sfx('button'); hit.act(); return true;
 }
 
 function modeUpdate(dt) {
   for (const h of hands) {
     const hit = buttons().find(b => V.len(V.sub(h.p, b.p)) < b.r), id = hit ? hit.id : null;
-    if (id && id !== h.button) { beep(800, .1, 'triangle'); hit.act(); }
+    if (id && id !== h.button) { sfx('button'); hit.act(); }
     h.button = id;
   }
   movePieces(dt);
   if (inMode() && me.pos[1] < .45 && me.vel[1] <= 0.5 && !heldBy && !frozen() && PADS[zoneIndex(me.pos)].some(([x, z]) => Math.hypot(head.p[0] - x, head.p[2] - z) < .95)) {
-    me.vel[1] = 8; hands.forEach(h => { h.anchor = null; h.cool = .35; }); beep(330, .25, 'triangle', .25); setTimeout(() => beep(660, .2, 'triangle', .2), 90);
+    me.vel[1] = 8; hands.forEach(h => { h.anchor = null; h.cool = .35; }); sfx('mushroom');
   }
   const m = mine();
   if (game.phase !== 'play' || !m || !m[4] || !inMode()) return;
@@ -360,7 +360,7 @@ function modeUpdate(dt) {
     for (const s of survivors()) {
       const part = V.len(V.sub(h.p, s.p.slice(0, 3))) < .34 ? 'head' : V.len(V.sub(h.p, [s.p[0], s.p[1] - .25, s.p[2]])) < .5 ? 'body' : null;
       if (!part) continue;
-      h.victim = { id: s.id, part }; beep(200, .1);
+      h.victim = { id: s.id, part }; sfx('grab', { at: h.p });
       return;
     }
     h.piece = pieces.find(b => b.mesh && V.len(V.sub(h.p, b.p)) < .35) || null; // pick up what's left
@@ -370,7 +370,7 @@ function modeUpdate(dt) {
     const apart = V.len(V.sub(a.p, b.p)), neck = a.victim.part === 'head' || b.victim.part === 'head';
     a.victim.start ??= apart;
     const pulled = apart - a.victim.start, notch = Math.floor(pulled / .1);
-    if (notch > (a.victim.notch || 0)) beep(160 + notch * 70, .09, 'triangle', .2); // boing, higher as it stretches
+    if (notch > (a.victim.notch || 0)) sfx('stretch', { pitch: notch }); // creaks higher as it stretches
     a.victim.notch = Math.max(notch, a.victim.notch || 0);
     if (pulled > (neck ? .65 : .35)) {
       const s = survivors().find(s => s.id === a.victim.id);
@@ -386,7 +386,7 @@ function modeUpdate(dt) {
     if ((robot.wait -= dt) > 0) return;
     const to = V.sub(head.p, robot.p), d = V.len(to);
     robot.p = V.add(robot.p, V.mul(V.norm(to), Math.min(d, 2.5 * dt))); // floats over walls, so keep moving!
-    if (d < .5) { robot = null; beep(70, .8, 'sawtooth', .3); sendMode({ t: 'robot' }); }
+    if (d < .5) { robot = null; sfx('roar'); sendMode({ t: 'robot' }); }
   }
 }
 
@@ -418,8 +418,7 @@ function footsteps() {
     s.walked += Math.min(.5, Math.hypot(p[0] - s.x, p[2] - s.z)); s.x = p[0]; s.z = p[2];
     if (s.walked > .9) {
       s.walked = 0;
-      const vol = .9 / (1 + Math.hypot(p[0] - head.p[0], p[2] - head.p[2]) * .18);
-      beep(75, .28, 'sine', vol); beep(48, .2, 'square', vol * .35);
+      sfx('stomp', { at: [p[0], 0, p[2]], vol: 1.3 });
     }
     steps.set(id, s);
   }
@@ -441,7 +440,7 @@ function pop(s, part) {
 const rand = n => (Math.random() - .5) * n;
 function onPop({ id, part }) {
   stretches.delete(id);
-  beep(320, .25, 'square', .25); setTimeout(() => beep(900, .2, 'triangle'), 80);
+  sfx('pop');
   const dummy = dummies.find(d => d.id === id), self = id === myKey() && !dummy;
   const p = dummy ? dummy.p : self ? Object.assign([...head.p], { 22: color }) : others.get(id)?.p;
   if (self) heldBy = null;
