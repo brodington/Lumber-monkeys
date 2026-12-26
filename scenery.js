@@ -157,7 +157,8 @@ const campShadows = R.soft((() => {
   softDisc(g, [1, .5, .15], CAMPFIRE[0], .032, CAMPFIRE[1], 2.2, 2.2, .35);
   return g;
 })());
-const farTrees = [0, 1, 2, 3, 4].map(kind => {
+const farTrees = [0, 1, 2, 3, 4, 5].map(kind => {
+  if (kind === 5) return trees3[5]; // ember trees look the same from far away
   const g = new Geo().cyl(kind === 4 ? [.22, .15, .2] : BARK, [0, 0, 0], .34, .2, 3.8, 5);
   const c = [LEAF[0], LEAF[1], LEAF[2], ICE, [.16, .34, .3]][kind];
   if (kind === 2 || kind === 3) for (let k = 0; k < 3; k++) g.cyl(c, [0, 2 + k * .95, 0], 1.8 - k * .42, 0, 1.6, 7);
@@ -196,7 +197,7 @@ function sceneryScene(items) {
   const t = performance.now() / 1000;
   if (!inMode()) items.push([skyDome, M.trs(head.p, undefined, [150, 150, 150])]); // the arenas have roofs
   for (const [, o] of others) if (o.show && o.p[23] !== -1) items.push([monkeyShadow, M.trs([o.show[0], .028, o.show[2]], undefined, [.45, 1, .45])]);
-  if (inVent(me.pos[0])) return;
+  if (inVent(me.pos[0]) || inWar(me.pos)) return;
   if (inMode()) {
     const i = zoneIndex(me.pos), zone = ZONES[i];
     for (const p of TORCHES[i]) flame(items, p, .55);

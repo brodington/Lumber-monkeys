@@ -136,6 +136,10 @@ const SOUNDS = {
   slam: o => { thud(o, 1.2, 55, .5); hiss(o, { f: 500, type: 'lowpass', vol: 1, dur: .4 }); for (let i = 0; i < 4; i++) wood(o, .6, .2, .03 + i * .03); },
   drag: o => { hiss(o, { f: 500, to: 250, type: 'lowpass', vol: .8, dur: .45, attack: .08 }); hiss(o, { f: 2200, q: 1.2, vol: .18, dur: .3, delay: .05 }); thud(o, .3, 80, .15); },
   skitter: o => { for (let i = 0; i < 3; i++) { wood(o, .2, 1.6, i * .06); hiss(o, { f: 3200, q: 2, vol: .12, dur: .04, delay: i * .06 }); } },
+  zap: o => { ring(o, 700, { end: 220, dur: .14, vol: .25, type: 'square' }); hiss(o, { f: 1800, q: 1, vol: .25, dur: .07 }); },
+  boom: o => { thud(o, 1, 60, .4); hiss(o, { f: 900, to: 150, type: 'lowpass', vol: .9, dur: .45 }); },
+  crack: o => { hiss(o, { f: 3500, q: .6, vol: .7, dur: .09 }); thud(o, .5, 110, .2); },
+  splat: o => { hiss(o, { f: 1200, to: 300, q: 2, vol: .6, dur: .2 }); bubbles(o, 4, .1, .08); },
   chomp: o => { hiss(o, { f: 2600, q: .7, vol: .8, dur: .05 }); wood(o, .55, .7); thud(o, .9, 70, .22); hiss(o, { f: 700, to: 250, q: 3, vol: .4, dur: .2, delay: .06 }); },
   gulp: o => { ring(o, 320, { end: 70, dur: .45, vol: .6, attack: .05 }); hiss(o, { f: 900, to: 200, q: 3, vol: .5, dur: .4, attack: .08 }); bubbles(o, 6, .16, .15); },
   burp: o => { growl(o, 105, .65, .8); ring(o, 140, { end: 75, dur: .5, vol: .25, wobble: 31, type: 'sawtooth', attack: .04 }); },
@@ -181,7 +185,7 @@ function ambience() {
   mix.loops ||= { wind: makeLoop('lowpass', 420, .6), water: makeLoop('bandpass', 700, .8), deep: makeLoop('lowpass', 190, 1), fire: makeLoop('lowpass', 240, .7) };
   const t = audio.currentTime, set = (loop, v) => mix.loops[loop].gain.setTargetAtTime(v, t, .3);
   const under = inPool(head.p) && head.p[1] < WATER, vent = inVent(me.pos[0]), mode = inMode();
-  const camp = !vent && !mode, dark = camp && head.p[2] < -92, night = dark || (mode && zoneIndex(me.pos) === 2);
+  const camp = !vent && !mode && !inWar(me.pos), dark = camp && head.p[2] < -92, night = dark || (mode && zoneIndex(me.pos) === 2);
   const gust = .7 + .3 * Math.sin(performance.now() / 2300) * Math.sin(performance.now() / 5100);
   const near = (x, z, range) => camp ? Math.max(0, 1 - Math.hypot(head.p[0] - x, head.p[2] - z) / range) : 0;
   set('wind', under || mode ? 0 : vent ? .03 : (dark ? .16 : .07) * gust);

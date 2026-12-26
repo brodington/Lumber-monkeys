@@ -32,7 +32,7 @@ function menuList() {
   else if (page === 'coins') list = [back, ...[100, 1000, 10000].map(n => [`Give me ${n}`, () => addCoins(n)])];
   else if (page === 'apples') list = [back, ...[25, 100, 1000].map(n => [`Give me ${n}`, () => addApples(n)])];
   else if (page === 'teleport') list = [back, ['Camp', () => warp(0, 2)], ['Shops', () => warp(-5, 4)], ['Frost Forest', () => warp(0, -70)],
-    ['Dark Forest', () => warp(0, -102)], ['Volcano', () => warp(56, 0)], ['Monster lobby', () => warp(LOBBY.x, LOBBY.z + 6)]];
+    ['Dark Forest', () => warp(0, -102)], ['Volcano', () => warp(56, 0)], ['War buttons', () => warp(5, 8)], ['Monster lobby', () => warp(LOBBY.x, LOBBY.z + 6)]];
   else if (page === 'players') list = [back, ...[...others.keys()].slice(0, 13).map(id => [playerName(id) + ' >', () => { devMenu.who = id; devMenu.page = 'player'; }])];
   else if (page === 'player') {
     const id = devMenu.who, o = others.get(id);

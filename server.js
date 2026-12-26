@@ -1,9 +1,10 @@
 // Run with: node server.js   (no npm install needed)
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const World = require('./world.js'), { MonsterGame } = World;
+const { WarGame } = require('./world.js');
 const DEV_CODE = (process.env.DEV_CODE || '').trim().toUpperCase(); // secret, set on your host
 const PORT = process.env.PORT || 3000;
-const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js', '/mode.js': 'mode.js', '/extras.js': 'extras.js', '/scenery.js': 'scenery.js', '/sound.js': 'sound.js', '/menu.js': 'menu.js', '/volcano.js': 'volcano.js' };
+const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js', '/mode.js': 'mode.js', '/extras.js': 'extras.js', '/scenery.js': 'scenery.js', '/sound.js': 'sound.js', '/menu.js': 'menu.js', '/volcano.js': 'volcano.js', '/war.js': 'war.js' };
 const mods = new Set(); // moderators' private device ids, kept until the server restarts
 const rooms = new Map(), boards = new Map(); // leaderboards last until the server restarts
 function sendBoard(room) {
@@ -46,9 +47,25 @@ function getRoom(code) {
     room = { players: new Map(), nextId: 1, board: boards.get(code) || new Map() };
     room.world = new World(msg => room.players.forEach(p => send(p, msg)));
     room.game = new MonsterGame(msg => room.players.forEach(p => send(p, msg)));
+    room.war = new WarGame(msg => room.players.forEach(p => send(p, msg)));
     rooms.set(code, room);
   }
   return room;
+}
+
+function warMessage(room, me, m) {
+  const war = room.war, num = v => Number.isFinite(v), vec = v => Array.isArray(v) && v.length === 3 && v.every(num);
+  if (m.op === 'join') war.join(me.id, m.team);
+  else if (m.op === 'leave') war.leave(me.id);
+  else if (m.op === 'seat' && Number.isInteger(m.i)) war.seat(me.id, m.i);
+  else if (m.op === 'drive' && [0, 1, 2, 3].includes(m.i) && num(m.x) && num(m.z) && num(m.yaw)) war.drive(me.id, m.i, m.x, m.z, m.yaw);
+  else if (m.op === 'hit' && Number.isInteger(m.id) && typeof m.gun === 'string') war.hit(me.id, m.id, m.gun, m.n);
+  else if (m.op === 'ouch' && num(m.dmg)) war.ouch(me.id, m.dmg);
+  else if (m.op === 'botDown') war.botDown(me.id);
+  else if (m.op === 'shot' && war.members.has(me.id) && vec(m.o) && vec(m.d) && typeof m.gun === 'string' && Date.now() - (me.lastShot || 0) > 100) {
+    me.lastShot = Date.now();
+    room.players.forEach(p => { if (p !== me) send(p, { t: 'shot', id: me.id, gun: m.gun, o: m.o, d: m.d }); });
+  }
 }
 
 function onMessage(room, me, m) {
@@ -107,9 +124,10 @@ function onMessage(room, me, m) {
   } else if (m.t === 'vote' && Number.isInteger(m.map)) { room.game.vote(me.id, m.map);
   } else if (m.t === 'robot') { room.game.soloOver(me.id);
   } else if (m.t === 'role') { room.game.role(me.id);
+  } else if (m.t === 'war') { warMessage(room, me, m);
   } else if (m.t === 'tag' && Number.isInteger(m.id)) {
     const other = room.players.get(m.id);
-    if (other?.pose && me.pose && Math.hypot(other.pose[0] - me.pose[0], other.pose[1] - me.pose[1], other.pose[2] - me.pose[2]) < 2.5) room.game.tag(me.id, m.id, m.part);
+    if (other?.pose && me.pose && Math.hypot(other.pose[0] - me.pose[0], other.pose[1] - me.pose[1], other.pose[2] - me.pose[2]) < 4) room.game.tag(me.id, m.id, m.part);
   } else if (m.t === 'hit' && Number.isInteger(m.id)) {
     if (Date.now() - me.lastHit < 250) return;
     me.lastHit = Date.now(); room.world.hit(m.id, m.d);
@@ -117,7 +135,7 @@ function onMessage(room, me, m) {
     if (room.world.take(m.id) && ++me.held) send(me, { t: 'got', id: m.id });
   } else if (m.t === 'drop' && Number.isFinite(m.x) && Number.isFinite(m.z) && me.held > 0) {
     me.held--; const clamp = v => Math.max(-110, Math.min(110, v));
-    room.world.addLog(clamp(m.x), clamp(m.z), 0, [15, 20, -15, -25, -30].includes(m.v) ? m.v : 5);
+    room.world.addLog(clamp(m.x), clamp(m.z), 0, [15, 20, 25, -15, -25, -30, -35].includes(m.v) ? m.v : 5);
   }
 }
 
@@ -134,6 +152,7 @@ server.on('upgrade', (req, socket) => {
   room.players.set(me.id, me);
   send(me, { t: 'welcome', id: me.id, room: code, ...room.world.snapshot() });
   send(me, room.game.state());
+  send(me, room.war.state());
   let buf = Buffer.alloc(0);
   socket.on('data', d => {
     buf = Buffer.concat([buf, d]);
@@ -156,6 +175,7 @@ server.on('upgrade', (req, socket) => {
   socket.on('close', () => {
     room.players.delete(me.id);
     room.game.leave(me.id);
+    room.war.leave(me.id);
     room.players.forEach(p => send(p, { t: 'left', id: me.id }));
     sendBoard(room);
     if (!room.players.size) rooms.delete(code);

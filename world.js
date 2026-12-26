@@ -23,6 +23,14 @@
     fill(90, disc(0, 8, 46), () => trees.length % 3, 12, 5);
     fill(24, disc(MAP.frostZ, 0, 22), () => 3, 20, 15);
     fill(30, disc(MAP.darkZ, 0, 27), () => 4, 24, 20);
+    // ember trees round the volcano, leaving the lava pools and the way to the cave clear
+    const pools = [[66, 13], [74, -15], [88, 14], [92, -11], [63, -8], [80, 22]];
+    fill(22, () => {
+      for (;;) {
+        const [x, z] = disc(0, 0, MAP.volc - 3)(), at = x + MAP.volcX;
+        if (at > 55 && at < 100 && Math.abs(z) > 4.5 && !pools.some(p => Math.hypot(p[0] - at, p[1] - z) < 4.5)) return [at, z];
+      }
+    }, () => 5, 28, 25);
     return trees;
   }
   class World {
@@ -196,4 +204,59 @@
     }
   }
   if (typeof module !== 'undefined') module.exports.MonsterGame = MonsterGame; else root.MonsterGame = MonsterGame;
+})(this);
+
+// ---------- War rules: Team Monkeys against Team Monsters ----------
+(function (root) {
+  const GOAL = 30, HP = 100;
+  // damage and the shortest time between hits, per weapon
+  const GUNS = { banana: [20, 180], coconut: [60, 900], splat: [12, 700], sniper: [80, 1200], shell: [90, 1500], ram: [100, 800] };
+  const HOMES = [[-12, 438], [12, 362], [12, 438], [-12, 362]]; // two buggies, then two tanks
+  class WarGame {
+    constructor(emit) { this.emit = emit; this.members = new Map(); this.reset(); }
+    reset() { this.score = [0, 0]; this.seats = [0, 0, 0, 0]; this.veh = HOMES.map(([x, z]) => [x, z, z > 400 ? 0 : 3.1416]); this.taken = [false, false, false, false]; }
+    state() { return { t: 'war', members: [...this.members].map(([id, m]) => [id, m.team, m.hp]), score: this.score, seats: this.seats.map((id, i) => this.taken[i] ? id : null), veh: this.veh }; }
+    changed() { this.emit(this.state()); }
+    join(id, team) { if (team !== 1 && team !== 2) return; this.free(id); this.members.set(id, { team, hp: HP, safe: Date.now() + 2500, last: {} }); this.changed(); }
+    leave(id) { if (!this.members.has(id)) return; this.free(id); this.members.delete(id); if (!this.members.size) this.reset(); this.changed(); }
+    free(id) { this.seats.forEach((s, i) => { if (this.taken[i] && s === id) this.taken[i] = false; }); }
+    seat(id, i) {
+      if (!this.members.has(id)) return;
+      this.free(id);
+      if (i >= 0 && i < 4 && !this.taken[i]) { this.taken[i] = true; this.seats[i] = id; }
+      this.changed();
+    }
+    drive(id, i, x, z, yaw) {
+      if (!this.taken[i] || this.seats[i] !== id) return;
+      this.veh[i] = [Math.max(-40, Math.min(40, x)), Math.max(346, Math.min(454, z)), yaw];
+      this.emit({ t: 'veh', i, v: this.veh[i] });
+    }
+    seatOf(id) { return this.taken.findIndex((t, i) => t && this.seats[i] === id); }
+    hit(by, id, gun, n = 1) {
+      const a = this.members.get(by), b = this.members.get(id), g = GUNS[gun], now = Date.now();
+      if (!a || !b || !g || a.team === b.team || now < b.safe || now - (a.last[gun + id] || 0) < g[1]) return;
+      const mine = this.seatOf(by);
+      if (gun === 'shell' && mine < 2 || gun === 'ram' && mine < 0) return;
+      a.last[gun + id] = now;
+      this.damage(id, g[0] * Math.max(1, Math.min(6, n | 0)), a.team, by);
+    }
+    damage(id, dmg, team, by) {
+      const b = this.members.get(id), seat = this.seatOf(id);
+      b.hp -= Math.round(dmg * (seat < 0 ? 1 : seat < 2 ? .7 : .35)); // vehicles protect you
+      if (b.hp <= 0) {
+        this.free(id); b.hp = HP; b.safe = Date.now() + 2500;
+        this.emit({ t: 'splat', id, by }); this.point(team);
+      }
+      this.changed();
+    }
+    // computer players are run by the game of whoever they are fighting
+    ouch(id, dmg) { const b = this.members.get(id); if (b && Date.now() >= b.safe) this.damage(id, Math.max(1, Math.min(25, dmg | 0)), 3 - b.team, null); }
+    botDown(id) { const m = this.members.get(id); if (m && Date.now() - (m.lastBot || 0) > 500) { m.lastBot = Date.now(); this.point(m.team); this.changed(); } }
+    point(team) {
+      if (++this.score[team - 1] < GOAL) return;
+      this.emit({ t: 'warwin', team }); this.score = [0, 0];
+    }
+  }
+  WarGame.HOMES = HOMES;
+  if (typeof module !== 'undefined') module.exports.WarGame = WarGame; else root.WarGame = WarGame;
 })(this);

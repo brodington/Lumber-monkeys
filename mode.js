@@ -203,28 +203,67 @@ const roomMeshes = ROOMS.map((list, room) => {
 const zoneAt = x => x > 150;
 const zoneIndex = p => ZONES.reduce((best, z, i) => Math.abs(p[2] - z.z) < Math.abs(p[2] - ZONES[best].z) ? i : best, 0);
 function modeSolids(p) {
+  if (inWar(p)) return warSolids;
   if (!zoneAt(p[0])) return [];
   return ROOMS[zoneIndex(p)].slice(1).map(b => [b.cx - b.w / 2, b.cx + b.w / 2, b.y, b.y + b.height, b.cz - b.d / 2, b.cz + b.d / 2]);
 }
 
 // ---------- monsters ----------
+const GLOW = [[.35, 1.001, 1], [1, .15, .08], [1, 1.001, .1], [1, .15, .55]];
 const monsterLooks = MONSTERS.map((m, i) => {
-  const head = new Geo().ball(m.fur, [0, 0, 0], .24, .23, .23), white = [1, 1, 1];
-  for (const s of [-1, 1]) head.ball(m.eye, [s * .085, .045, -.205], .05).ball(DARK, [s * .085, .045, -.25], .018).box(DARK, [s * .085, .11, -.22], .11, .025, .02, Q.axis(0, 0, 1, s * .4));
-  head.box(DARK, [0, -.09, -.215], .2, .07, .03);
-  for (let k = 0; k < 4; k++) head.cyl(white, [-.072 + k * .048, -.055, -.235], .018, 0, -.05, 4);
-  if (i === 0) for (const s of [-1, 1]) head.cyl([.55, .65, .75], [s * .15, .14, 0], .055, 0, .22, 8, Q.axis(0, 0, 1, -s * .6));
-  if (i === 1) for (const s of [-1, 1]) head.cyl([.7, .05, .1], [s * .12, .17, 0], .05, 0, .28, 6, Q.axis(0, 0, 1, -s * .25));
-  if (i === 2) for (let k = 0; k < 5; k++) head.cyl([.15, .3, .1], [0, .2 - k * k * .012, -.1 + k * .075], .045, 0, .14, 5, Q.axis(1, 0, 0, k * .28 - .2));
-  if (i === 3) head.cyl([.2, .5, .15], [0, .2, 0], .045, .03, .14, 6);
+  const fur = V.mul(m.fur, .82), dark = V.mul(m.fur, .35), tooth = [.95, .9, .74];
+  const head = new Geo().ball(fur, [0, .02, 0], .25, .23, .24);
+  head.ball([.16, .02, .04], [0, -.11, -.17], .16, .1, .1).ball(fur, [0, -.21, -.13], .17, .065, .14); // gaping mouth and jaw
+  for (let k = 0; k < 7; k++) { const x = -.12 + k * .04, long = k === 1 || k === 5;
+    head.cyl(tooth, [x, -.045, -.245], .02, 0, long ? -.13 : -.06, 5).cyl(tooth, [x + .012, -.175, -.24], .017, 0, long ? .11 : .055, 5); }
+  for (const s of [-1, 1]) {
+    head.ball([.03, .01, .02], [s * .095, .05, -.2], .075, .06, .05); // sunken sockets
+    head.mat = 5; head.ball(GLOW[i], [s * .093, .045, -.243], .046, .03, .02, 8).box([.03, .01, .02], [s * .093, .045, -.264], .012, .052, .006); head.mat = undefined;
+    head.box(dark, [s * .095, .115, -.215], .15, .055, .09, Q.axis(0, 0, 1, s * .55)); // heavy brows
+    head.cyl(dark, [s * .2, .03, .02], .075, 0, .24, 6, Q.axis(0, 0, 1, -s * 1.15));
+    if (i === 0) head.cyl([.5, .62, .78], [s * .14, .14, 0], .07, 0, .42, 8, Q.axis(0, 0, 1, -s * .75));
+    if (i === 1) head.cyl([.55, .03, .08], [s * .11, .17, 0], .065, 0, .5, 6, Q.axis(0, 0, 1, -s * .3));
+    if (i === 3) head.cyl([.12, .35, .1], [s * .08, .2, 0], .045, 0, .25, 5, Q.axis(0, 0, 1, -s * .6));
+  }
+  head.box([.45, .05, .08], [.11, .13, -.19], .012, .17, .02, Q.axis(0, 0, 1, .7)); // a scar
+  for (let k = 0; k < 6; k++) head.cyl(i === 2 ? [.12, .26, .08] : dark, [0, .22 - k * k * .011, -.08 + k * .065], .045, 0, .2 - k * .012, 5, Q.axis(1, 0, 0, k * .3 - .1));
+  const hand = new Geo().ball(fur, [0, 0, 0], .1, .075, .11);
+  for (const x of [-.06, -.02, .02, .06]) hand.cyl([.1, .08, .08], [x, -.01, -.08], .019, 0, .17, 5, Q.axis(1, 0, 0, -1.75));
+  const spikes = new Geo();
+  for (let k = 0; k < 4; k++) spikes.cyl(dark, [0, -.08 - k * .08, .16], .045, 0, .2 - k * .02, 5, Q.axis(1, 0, 0, 1.25));
+  for (const s of [-1, 1]) for (let k = 0; k < 2; k++) spikes.cyl(tooth, [s * (.17 + k * .05), -.07 - k * .05, .02], .04, 0, .19, 5, Q.axis(0, 0, 1, -s * (.35 + k * .5)));
   return {
-    head: R.mesh(head),
-    torso: buildTorso(m.fur, V.mul(m.fur, .75)),
-    hand: R.mesh(new Geo().ball(m.fur, [0, 0, 0], .09, .065, .1).cyl(white, [-.04, 0, -.08], .018, 0, -.09, 4, Q.axis(1, 0, 0, 1.5)).cyl(white, [.04, 0, -.08], .018, 0, -.09, 4, Q.axis(1, 0, 0, 1.5))),
-    limb: R.mesh(new Geo().cyl(m.fur, [0, 0, 0], 1.2, 1, 1, 7)),
-    joint: R.mesh(new Geo().ball(m.fur, [0, 0, 0], 1.15)),
+    head: R.mesh(head), spikes: R.mesh(spikes), hand: R.mesh(hand),
+    torso: buildTorso(fur, V.mul(m.fur, .4)),
+    limb: R.mesh(new Geo().cyl(fur, [0, 0, 0], 1.3, 1, 1, 7)),
+    joint: R.mesh(new Geo().ball(fur, [0, 0, 0], 1.25)),
   };
 });
+
+// ---------- monster weapons (swing them to pop a monkey) ----------
+const WEAPONS = ['Ice Club', 'Scythe', 'Spiked Mace', 'Axe'];
+const forward = Q.axis(1, 0, 0, -Math.PI / 2); // points a shape along the arm
+const weaponMeshes = WEAPONS.map((_, i) => {
+  const g = new Geo().cyl([.35, .2, .1], [0, 0, .12], .028, .028, .82, 7, forward), steel = [.72, .75, .82];
+  if (i === 0) { g.cyl([.6, .86, 1], [0, 0, -.42], .06, .12, .4, 8, forward); for (let k = 0; k < 6; k++) g.cyl([.9, .97, 1], [0, 0, -.62], .04, 0, .22, 5, Q.axis(Math.cos(k), Math.sin(k), 0, 1.5)); }
+  if (i === 1) { for (let k = 0; k < 6; k++) g.box(k < 5 ? steel : [.9, .93, 1], [-k * .08, -k * k * .006, -.7 + k * k * .008], .1, .018, .1 - k * .013, yawQ(k * .14)); g.ball([.15, .1, .12], [0, 0, -.7], .06); }
+  if (i === 2) { g.ball([.32, .3, .34], [0, 0, -.74], .13, .13, .13, 10); for (let k = 0; k < 10; k++) { const a = k * 2.4; g.cyl(steel, [0, 0, -.74], .035, 0, .24, 5, Q.axis(Math.cos(a), 0, Math.sin(a), k * .33)); } }
+  if (i === 3) g.box([.4, .42, .46], [0, 0, -.66], .05, .14, .14).box(steel, [0, -.15, -.66], .03, .2, .24).box([.92, .95, 1], [0, -.26, -.66], .022, .03, .3);
+  return R.mesh(g);
+});
+let weaponWas = null;
+function swingWeapon(dt) {
+  const h = hands[1];
+  if (!hunting() || h.grip || h.victim) { weaponWas = null; return; }
+  const tip = V.add(h.p, Q.rot(h.q, [0, -.08, -.68])), rel = V.sub(tip, head.p);
+  const speed = weaponWas && dt > 0 ? V.len(V.sub(rel, weaponWas)) / dt : 0;
+  weaponWas = rel;
+  if (speed < 2.2) return;
+  for (const s of survivors()) {
+    const part = V.len(V.sub(tip, s.p.slice(0, 3))) < .42 ? 'head' : V.len(V.sub(tip, [s.p[0], s.p[1] - .32, s.p[2]])) < .55 ? 'body' : null;
+    if (part) { sfx('chop', { at: tip, vol: 1.5 }); pop(s, part); return; }
+  }
+}
 
 // ---------- game state ----------
 let dummies = [], pieces = [];
@@ -268,7 +307,8 @@ function stretchedHead(id, hp) {
   const d = V.sub(at, hp), l = V.len(d);
   return l > 1.3 ? V.add(hp, V.mul(d, 1.3 / l)) : at.slice();
 }
-const monsterFor = id => { const m = memberOf(id); return m && game.phase === 'play' && m[3] ? m[1] : -1; };
+const monsterFor = id => { if (warSide(id) === 2) return (typeof id === 'number' ? id : +String(id).slice(3)) % 4;
+  const m = memberOf(id); return m && game.phase === 'play' && m[3] ? m[1] : -1; };
 
 function teleport(x, z) {
   const off = Q.rot(yawQ(me.yaw), head.local);
@@ -319,7 +359,8 @@ function leaveMode() {
 const JOIN = [0, .95, 6];
 const leaveSpot = z => [z.x + z.half - 1, 1, z.z + z.half - 1];
 function buttons() {
-  if (!inMode()) return [{ id: 'join', p: JOIN, r: .45, act: joinMode }];
+  if (inWar(me.pos)) return warButtons();
+  if (!inMode()) return [{ id: 'join', p: JOIN, r: .45, act: joinMode }, ...warCampButtons()];
   const i = zoneIndex(me.pos), list = [{ id: 'leave', p: leaveSpot(ZONES[i]), r: .55, act: leaveMode }];
   if (i === 0) {
     list.push({ id: 'role', p: [LOBBY.x - 8, .9, LOBBY.z], r: .65, act: () => sendMode({ t: 'role' }) });
@@ -345,6 +386,7 @@ function modeUpdate(dt) {
     h.button = id;
   }
   movePieces(dt);
+  swingWeapon(dt);
   if (inMode() && me.pos[1] < .45 && me.vel[1] <= 0.5 && !heldBy && !frozen() && PADS[zoneIndex(me.pos)].some(([x, z]) => Math.hypot(head.p[0] - x, head.p[2] - z) < .95)) {
     me.vel[1] = 8; hands.forEach(h => { h.anchor = null; h.cool = .35; }); sfx('mushroom');
   }
@@ -628,13 +670,14 @@ function modeScene(items, labels) {
   if (robot) {
     const q = yawQ(Math.atan2(robot.p[0] - head.p[0], robot.p[2] - head.p[2]));
     const look = monsterLooks[m[1]];
-    items.push([look.head, M.trs(robot.p, q, [2.4, 2.4, 2.4])], [look.torso, M.trs(robot.p, q, [2.4, 2.4, 2.4])]);
+    items.push([look.head, M.trs(robot.p, q, [2.4, 2.4, 2.4])], [look.torso, M.trs(robot.p, q, [2.4, 2.4, 2.4])], [look.spikes, M.trs(robot.p, q, [2.4, 2.4, 2.4])]);
     for (const s of [-1, 1]) { // arms long enough to drag on the ground
       const at = v => V.add(robot.p, Q.rot(q, v)), shoulder = at([s * .48, -.3, 0]), elbow = at([s * .95, -.55, -.05]);
       const reach = at([s * (robot.climbing ? .55 : .95), 0, robot.climbing ? -.6 : -.45]);
       const hand = [reach[0], robot.climbing ? robot.p[1] + .7 + Math.sin(now * 11 + s * 1.6) * .45 : robot.feet + .12 + Math.max(0, Math.sin(now * 8 + s * 1.6)) * .3, reach[2]];
       limb(items, look.limb, shoulder, elbow, .12); limb(items, look.limb, elbow, hand, .1);
       items.push([look.hand, M.trs(hand, q, [2.2, 2.2, 2.2])]);
+      if (s === 1) items.push([weaponMeshes[m[1]], M.trs(hand, q, [2, 2, 2])]);
     }
   }
   if (game.phase === 'play' && zoneIndex(me.pos) > 0 && m) { // short message in front of you
@@ -646,9 +689,10 @@ function modeScene(items, labels) {
   }
 }
 function modeWrist() {
+  if (team) return warWrist();
   const m = mine();
   if (!inMode() || !m) return null;
   const secs = Math.ceil(timeLeft() / 1000);
   if (game.phase !== 'play' || !m[4]) return ['Monster Tag', `Next: ${secs}s`];
-  return [m[3] ? 'MONSTER' : 'SURVIVOR', `${secs}s left`, `${dummies.length || game.members.filter(x => x[4] && !x[3]).length} survivors`];
+  return [m[3] ? `MONSTER: ${WEAPONS[m[1]]}` : 'SURVIVOR', `${secs}s left`, `${dummies.length || game.members.filter(x => x[4] && !x[3]).length} survivors`];
 }

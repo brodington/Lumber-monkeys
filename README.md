@@ -55,3 +55,15 @@ game.js (gameplay), mode.js (Monster Tag), world.js (trees and logs rules), engi
 
 ## Volcano
 East of camp. A lava crawler wanders there. If it catches you it drags you into its cave and you wake up back at camp. It never comes into camp.
+
+## Ember logs
+Orange-leaved ember trees grow around the volcano. Their logs are worth 25 coins.
+
+## Monster weapons (Be the Monster)
+Yeti: ice club. Shadow: scythe. Swamp: spiked mace. Pumpkin: axe. Swing it at a monkey.
+
+## War (first version)
+- Touch **Join Monkeys** or **Join Monsters** near the camp button. First team to 30 splats wins.
+- Touch a blaster on your team's rack to pick it. Right trigger fires (desktop: click, or hold F).
+- Grip a buggy or tank to get in (desktop: E). Left stick drives. A or X gets out (desktop: X).
+- If nobody is on the other team, computer players fill in.
