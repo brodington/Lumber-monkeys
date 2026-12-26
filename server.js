@@ -3,7 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const World = require('./world.js'), { MonsterGame } = World;
 const DEV_CODE = (process.env.DEV_CODE || '').trim().toUpperCase(); // secret, set on your host
 const PORT = process.env.PORT || 3000;
-const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js', '/mode.js': 'mode.js', '/extras.js': 'extras.js', '/scenery.js': 'scenery.js', '/sound.js': 'sound.js', '/menu.js': 'menu.js' };
+const FILES = { '/': 'index.html', '/index.html': 'index.html', '/game.js': 'game.js', '/engine.js': 'engine.js', '/world.js': 'world.js', '/mode.js': 'mode.js', '/extras.js': 'extras.js', '/scenery.js': 'scenery.js', '/sound.js': 'sound.js', '/menu.js': 'menu.js', '/volcano.js': 'volcano.js' };
 const mods = new Set(); // moderators' private device ids, kept until the server restarts
 const rooms = new Map(), boards = new Map(); // leaderboards last until the server restarts
 function sendBoard(room) {
@@ -76,6 +76,7 @@ function onMessage(room, me, m) {
     if (!me.dev) return;
     const other = room.players.get(m.id);
     if (m.cmd === 'gift' && other && Number.isInteger(m.n)) send(other, { t: 'gift', coins: Math.max(1, Math.min(100000, m.n)) });
+    else if (m.cmd === 'apples' && other && Number.isInteger(m.n)) send(other, { t: 'gift', apples: Math.max(1, Math.min(10000, m.n)) });
     else if (m.cmd === 'bring' && other && me.pose) send(other, { t: 'goto', p: [me.pose[0], me.pose[2] + .8] });
     else if (m.cmd === 'it') room.game.choose(m.id);
     else if (m.cmd === 'start') room.game.forceStart();
@@ -164,4 +165,5 @@ server.on('upgrade', (req, socket) => {
 setInterval(() => rooms.forEach(r => r.world.tick()), 1000);
 setInterval(() => rooms.forEach(r => r.game.tick()), 500);
 setInterval(() => rooms.forEach(r => r.world.stepBeast(.1, [...r.players.values()].filter(p => p.pose).map(p => ({ id: p.id, x: p.pose[0], z: p.pose[2] })))), 100);
+setInterval(() => rooms.forEach(r => r.world.stepCrawler(.1, [...r.players.values()].filter(p => p.pose).map(p => ({ id: p.id, x: p.pose[0], y: p.pose[1], z: p.pose[2] })))), 100);
 server.listen(PORT, () => console.log('Lumber Monkeys running on http://localhost:' + PORT));

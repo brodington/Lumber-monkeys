@@ -134,6 +134,8 @@ const SOUNDS = {
     hiss(o, { f: 3000, q: .7, vol: .5, dur: .5 });
   },
   slam: o => { thud(o, 1.2, 55, .5); hiss(o, { f: 500, type: 'lowpass', vol: 1, dur: .4 }); for (let i = 0; i < 4; i++) wood(o, .6, .2, .03 + i * .03); },
+  drag: o => { hiss(o, { f: 500, to: 250, type: 'lowpass', vol: .8, dur: .45, attack: .08 }); hiss(o, { f: 2200, q: 1.2, vol: .18, dur: .3, delay: .05 }); thud(o, .3, 80, .15); },
+  skitter: o => { for (let i = 0; i < 3; i++) { wood(o, .2, 1.6, i * .06); hiss(o, { f: 3200, q: 2, vol: .12, dur: .04, delay: i * .06 }); } },
   chomp: o => { hiss(o, { f: 2600, q: .7, vol: .8, dur: .05 }); wood(o, .55, .7); thud(o, .9, 70, .22); hiss(o, { f: 700, to: 250, q: 3, vol: .4, dur: .2, delay: .06 }); },
   gulp: o => { ring(o, 320, { end: 70, dur: .45, vol: .6, attack: .05 }); hiss(o, { f: 900, to: 200, q: 3, vol: .5, dur: .4, attack: .08 }); bubbles(o, 6, .16, .15); },
   burp: o => { growl(o, 105, .65, .8); ring(o, 140, { end: 75, dur: .5, vol: .25, wobble: 31, type: 'sawtooth', attack: .04 }); },
@@ -159,6 +161,7 @@ function surfaceAt(p) {
   if (inVent(p[0])) return 'metalStep';
   if (zoneAt(p[0])) { const i = zoneIndex(p); return p[1] > .2 ? (i === 3 ? 'stone' : 'wood') : i === 3 ? 'stone' : i === 0 ? 'wood' : 'grass'; }
   if (p[1] > .25) return 'wood';
+  if (Math.hypot(p[0] - World.MAP.volcX, p[2]) < World.MAP.volc && p[0] > 49) return 'stone';
   return Math.hypot(p[0], p[2] - World.MAP.frostZ) < World.MAP.frost + 2 ? 'snow' : 'grass';
 }
 
@@ -182,12 +185,14 @@ function ambience() {
   const gust = .7 + .3 * Math.sin(performance.now() / 2300) * Math.sin(performance.now() / 5100);
   const near = (x, z, range) => camp ? Math.max(0, 1 - Math.hypot(head.p[0] - x, head.p[2] - z) / range) : 0;
   set('wind', under || mode ? 0 : vent ? .03 : (dark ? .16 : .07) * gust);
-  set('deep', under ? .5 : vent ? .12 : mode ? .05 : 0);
+  const hot = camp ? heatAt(head.p) : 0;
+  set('deep', under ? .5 : vent ? .12 : mode ? .05 : hot * .16);
+  if (hot > 0) volcanoSounds();
   set('water', under ? 0 : near(...POND, 14) * .05 * gust);
   set('fire', near(...CAMPFIRE, 9) * .12);
   if (near(...CAMPFIRE, 12) > 0) every('crackle', .12, () => sfx('crackle', { at: [CAMPFIRE[0], .4, CAMPFIRE[1]], vol: .9 }));
   if (under) return every('bubble', .9, () => sfx('bubble'));
-  if (camp && !dark) every('bird', 3.5, () => sfx('bird', { at: around(), vol: 1.3 }));
+  if (camp && !dark && !hot) every('bird', 3.5, () => sfx('bird', { at: around(), vol: 1.3 }));
   if (night) every('cricket', .7, () => sfx('cricket', { at: around(7), vol: 1.4 }));
   if (dark) every('owl', 11, () => sfx('owl', { at: around(10), vol: 1.6 }));
   if (vent) every('drip', 2.5, () => sfx('drip', { at: around(4) }));

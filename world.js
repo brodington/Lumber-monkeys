@@ -1,7 +1,8 @@
 // Shared game rules. Runs on the server (multiplayer) and in the browser (solo).
 (function (root) {
   const LOGS_PER_TREE = 3, RESPAWN = 20000, MAX_LOGS = 150, GOLD_CHANCE = 1 / 10, GOLD_BONUS = 10;
-  const MAP = { camp: 50, frostZ: -72, frost: 26, level: 5, darkZ: -122, dark: 30, darkLevel: 10 };
+  const MAP = { camp: 50, frostZ: -72, frost: 26, level: 5, darkZ: -122, dark: 30, darkLevel: 10, volcX: 78, volc: 30 };
+  const CAVE_X = MAP.volcX + 26, DRAG_MS = 4000; // the lava crawler's cave
   function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
   function makeTrees() {
     const r = rng(7), trees = [];
@@ -25,7 +26,7 @@
     return trees;
   }
   class World {
-    constructor(emit) { this.emit = emit; this.trees = makeTrees(); this.trees.forEach(t => t.gold = Math.random() < GOLD_CHANCE); this.logs = new Map(); this.nextLog = 1; this.beast = { x: 0, z: MAP.darkZ - 10, target: null, rest: 0, way: null, pause: 0 }; }
+    constructor(emit) { this.emit = emit; this.trees = makeTrees(); this.trees.forEach(t => t.gold = Math.random() < GOLD_CHANCE); this.logs = new Map(); this.nextLog = 1; this.beast = { x: 0, z: MAP.darkZ - 10, target: null, rest: 0, way: null, pause: 0 }; this.crawler = { x: CAVE_X - 8, z: 0, target: null, rest: 0, way: null, drag: null }; }
     snapshot() { return { trees: this.trees.map(t => ({ ...t })), logs: [...this.logs.values()] }; }
     addLog(x, z, yaw, v = 5) {
       if (this.logs.size >= MAX_LOGS) {
@@ -67,6 +68,34 @@
       b.z = Math.min(b.z, -99);
       this.emit({ t: 'beast', x: +b.x.toFixed(2), z: +b.z.toFixed(2), c: near ? 1 : 0, w: step > 0 ? 1 : 0 });
       if (near && dist(near) < 1.3) { b.rest = now + 5000; b.target = null; b.way = null; b.pause = now + 3000; this.emit({ t: 'caught', id: near.id }); }
+    }
+    // the lava crawler guards the volcano; whoever it catches gets dragged into its cave
+    stepCrawler(dt, players) {
+      const c = this.crawler, now = Date.now();
+      const send = (chase, moving) => this.emit({ t: 'crawler', x: +c.x.toFixed(2), z: +c.z.toFixed(2), c: chase, w: moving, d: c.drag ? c.drag.id : null });
+      if (c.drag) {
+        const k = Math.min(1, (now - c.drag.at) / DRAG_MS), [fx, fz] = c.drag.from, dx = CAVE_X - fx, dz = -fz, len = Math.hypot(dx, dz) || 1;
+        c.x = fx + dx * k + dx / len * 1.5; c.z = fz + dz * k + dz / len * 1.5;
+        send(0, 1);
+        if (k >= 1) { c.drag = null; c.x = CAVE_X; c.z = 0; c.rest = now + 6000; c.way = null; }
+        return;
+      }
+      const dist = p => Math.hypot(p.x - c.x, p.z - c.z);
+      const near = now < c.rest ? null : players.filter(p => Math.hypot(p.x - MAP.volcX, p.z) < MAP.volc + 1 && Math.hypot(p.x, p.z) > MAP.camp && !(p.y > 3.5) && dist(p) < (p.id === c.target ? 18 : 11))
+        .sort((a, b) => dist(a) - dist(b))[0];
+      c.target = near ? near.id : null;
+      if (!near && (!c.way || dist(c.way) < .8)) {
+        const a = Math.random() * 6.283, r = 4 + Math.random() * (MAP.volc - 10);
+        c.way = { x: Math.max(58, MAP.volcX + Math.cos(a) * r), z: Math.sin(a) * r };
+      }
+      const goal = near || c.way, d = dist(goal), step = now < c.rest ? 0 : Math.min(d, (near ? 3.1 : 1.2) * dt);
+      if (d > .05) { c.x += (goal.x - c.x) / d * step; c.z += (goal.z - c.z) / d * step; }
+      const out = Math.hypot(c.x - MAP.volcX, c.z), max = MAP.volc - 1;
+      if (out > max) { c.x = MAP.volcX + (c.x - MAP.volcX) * max / out; c.z *= max / out; }
+      const camp = Math.hypot(c.x, c.z); // it never comes into camp
+      if (camp < MAP.camp + 1.5) { c.x *= (MAP.camp + 1.5) / camp; c.z *= (MAP.camp + 1.5) / camp; }
+      send(near ? 1 : 0, step > 0 ? 1 : 0);
+      if (near && dist(near) < 1.5) { c.drag = { id: near.id, at: now, from: [near.x, near.z] }; c.target = null; this.emit({ t: 'dragged', id: near.id, x: near.x, z: near.z }); }
     }
     take(id) { if (!this.logs.delete(id)) return false; this.emit({ t: 'logGone', id }); return true; }
     tick() {

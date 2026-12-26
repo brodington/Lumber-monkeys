@@ -12,6 +12,7 @@ const MOODS = {
   lobby: { sky: [.34, .24, .52], zenith: [.08, .06, .22], sun: [.3, .26, .34], dir: V.norm([.3, .8, .4]), up: [.72, .68, .88], down: [.52, .46, .56], fog: [30, 60], stars: .8, clouds: .4 },
   sunset: { sky: [.98, .62, .38], zenith: [.3, .34, .68], sun: [.78, .44, .2], dir: V.norm([-.75, .32, -.55]), up: [.6, .56, .74], down: [.52, .4, .34], fog: [30, 80], stars: 0, clouds: .9 },
   moon: { sky: [.13, .24, .38], zenith: [.02, .05, .15], sun: [.3, .42, .62], dir: V.norm([.4, .55, -.73]), up: [.44, .54, .72], down: [.3, .32, .4], fog: [26, 70], stars: 1, clouds: .35 },
+  ember: { sky: [.56, .22, .15], zenith: [.15, .06, .11], sun: [.55, .3, .18], dir: V.norm([-.5, .5, .5]), up: [.66, .52, .52], down: [.62, .34, .24], fog: [24, 85], stars: .2, clouds: .8 },
   dusk: { sky: [.6, .38, .55], zenith: [.14, .12, .36], sun: [.6, .34, .3], dir: V.norm([.7, .28, -.65]), up: [.6, .52, .74], down: [.48, .38, .38], fog: [28, 75], stars: .5, clouds: .7 },
 };
 const CAMPFIRE = [3.4, 5.2], LANTERNS = [[-4.6, -3], [4.6, -3], [4.8, 7.6], [-4.8, 7.6]];
@@ -31,6 +32,12 @@ function setEnvironment(dusk) {
     mood = Object.fromEntries(Object.keys(a).map(k => [k, mix(a[k], b[k])]));
     lamps = [{ p: [CAMPFIRE[0], .8, CAMPFIRE[1]], r: 6, c: V.mul([.8, .4, .12], flicker(0)) }];
     if (dusk > 0) lamps.push({ p: head.p.slice(), r: 8, c: V.mul([.45, .4, .5], dusk) }, { p: [0, 3, -96], r: 12, c: [.7, .15, .1] }, { p: [beast.x, 3, beast.z], r: 9, c: beast.c ? [.9, .2, .15] : [.3, .45, .65] });
+  }
+  const heat = heatAt(head.p);
+  if (heat > 0 && !inMode() && !inVent(me.pos[0])) {
+    const mix = (x, y) => Array.isArray(x) ? x.map((v, i) => v + (y[i] - v) * heat) : x + (y - x) * heat;
+    mood = Object.fromEntries(Object.keys(mood).map(k => [k, mix(mood[k], MOODS.ember[k])]));
+    lamps = volcanoLamps();
   }
   if (inPool(head.p) && head.p[1] < WATER) mood = { ...MOODS.day, sky: [.06, .3, .44], zenith: [.1, .42, .56], fog: [1, 13], clouds: 0, up: [.45, .75, .85], down: [.3, .5, .6] };
   R.sky = mood.sky; R.eye = head.p.slice();
@@ -100,7 +107,7 @@ const campDecor = R.mesh((() => {
   // fence round the camp, open where the paths leave
   for (let i = 0; i < 96; i++) {
     const a = i / 96 * 6.283, a2 = (i + 1) / 96 * 6.283, R0 = 47.5, x = Math.cos(a) * R0, z = Math.sin(a) * R0;
-    if (Math.abs(x) < 9 && z < 0) continue;
+    if (Math.abs(x) < 9 && z < 0 || Math.abs(z) < 9 && x > 0) continue;
     g.cyl(BARK, [x, 0, z], .12, .1, 1.1, 6);
     const dx = Math.cos(a2) * R0 - x, dz = Math.sin(a2) * R0 - z, len = Math.hypot(dx, dz);
     for (const y of [.55, .9]) g.box(WOOD, [x + dx / 2, y, z + dz / 2], len, .09, .07, yawQ(Math.atan2(-dz, dx)));

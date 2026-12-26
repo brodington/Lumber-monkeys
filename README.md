@@ -45,3 +45,13 @@ Playing alone, a robot monster chases you.
 
 ## Files
 game.js (gameplay), mode.js (Monster Tag), world.js (trees and logs rules), engine.js (graphics), server.js (multiplayer), extras.js (staff hats, fingers, names, Dark Forest monster, vents), scenery.js (sky, lighting, camp decorations), sound.js (sound effects and background sounds), menu.js (developer menu)
+
+## Apples (hat currency)
+- Every hat except the Beanie and No Hat costs 25 apples. Coins still buy tools and bags.
+- You get 1 apple for every 150 trees you help chop down.
+- Developer mod menu: **My apples** gives yourself apples; **Players** can give apples to someone else.
+- Buying apples with real money is **not** built. It needs a parent or guardian's payment account, a server-side payment check and a database.
+- Apples are saved on each player's device.
+
+## Volcano
+East of camp. A lava crawler wanders there. If it catches you it drags you into its cave and you wake up back at camp. It never comes into camp.

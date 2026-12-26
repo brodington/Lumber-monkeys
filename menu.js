@@ -19,6 +19,7 @@ function warp(x, z) {
   teleport(x, z);
 }
 function addCoins(n) { coins += n; save(); note = `+${n} coins`; }
+function addApples(n) { apples += n; save(); note = `+${n} apples`; }
 
 // what's on the page: [title, what it does, lit up]
 function menuList() {
@@ -27,10 +28,11 @@ function menuList() {
   if (page === 'main') list = [
     toggle('fly', 'Fly'), toggle('noclip', 'Ghost walls'), toggle('speed', 'Super speed'), toggle('jump', 'Super jump'),
     toggle('invisible', 'Invisible'), ['Level 10', () => { xp = Math.max(xp, 1800); save(); announce(); note = 'You are level 10+'; }],
-    ['My coins >', go('coins')], ['Players >', go('players')], ['Teleport >', go('teleport')], ['Monster round >', go('round')], ['Close', () => devMenu.open = false]];
+    ['My coins >', go('coins')], ['My apples >', go('apples')], ['Players >', go('players')], ['Teleport >', go('teleport')], ['Monster round >', go('round')], ['Close', () => devMenu.open = false]];
   else if (page === 'coins') list = [back, ...[100, 1000, 10000].map(n => [`Give me ${n}`, () => addCoins(n)])];
+  else if (page === 'apples') list = [back, ...[25, 100, 1000].map(n => [`Give me ${n}`, () => addApples(n)])];
   else if (page === 'teleport') list = [back, ['Camp', () => warp(0, 2)], ['Shops', () => warp(-5, 4)], ['Frost Forest', () => warp(0, -70)],
-    ['Dark Forest', () => warp(0, -102)], ['Monster lobby', () => warp(LOBBY.x, LOBBY.z + 6)]];
+    ['Dark Forest', () => warp(0, -102)], ['Volcano', () => warp(56, 0)], ['Monster lobby', () => warp(LOBBY.x, LOBBY.z + 6)]];
   else if (page === 'players') list = [back, ...[...others.keys()].slice(0, 13).map(id => [playerName(id) + ' >', () => { devMenu.who = id; devMenu.page = 'player'; }])];
   else if (page === 'player') {
     const id = devMenu.who, o = others.get(id);
@@ -38,6 +40,7 @@ function menuList() {
     else list = [back, [playerName(id), () => {}, true],
       ['Give 100 coins', () => { admin('gift', { id, n: 100 }); note = 'Sent 100 coins'; }],
       ['Give 1000 coins', () => { admin('gift', { id, n: 1000 }); note = 'Sent 1000 coins'; }],
+      ['Give 25 apples', () => { admin('apples', { id, n: 25 }); note = 'Sent 25 apples'; }],
       ['Go to them', () => warp(o.p[0], o.p[2] + .8)], ['Bring to me', () => admin('bring', { id })],
       [names.get(id)?.mod ? 'Remove moderator' : 'Make moderator', () => send({ t: 'mod', name: names.get(id)?.name }), names.get(id)?.mod],
       ['Make monster', () => { admin('it', { id }); note = memberOf(id) ? `${playerName(id)} is the monster` : 'They need to join Be the Monster'; }]];

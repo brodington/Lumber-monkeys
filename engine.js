@@ -136,7 +136,7 @@ class Renderer {
            gl_FragColor=vec4(col, raw.y*(1.-smoothstep(0.,1.,length(raw.xz)))*(1.-fog)); return; }
          if(mat>4.5&&mat<5.5){ gl_FragColor=vec4(col,1.); return; }
          vec3 N=normalize(nrm), V=normalize(eye-wp);
-         if(mat>7.5){ // water
+         if(mat>7.5&&mat<8.5){ // water
            vec2 a=wp.xz*1.3+vec2(time*.35,time*.22), b=wp.xz*3.1-vec2(time*.3,-time*.4);
            float n=noise(vec3(a,0.))*.6+noise(vec3(b,1.))*.4;
            vec3 c=mix(col*.75, mix(sky,zenith,.5), .25+.5*(1.-abs(V.y)))+vec3(.5)*smoothstep(.68,.8,n);
@@ -161,6 +161,7 @@ class Renderer {
          float dark=smoothstep(92.,106.,-wp.z)*step(abs(wp.x),70.); // the Dark Forest
          shade*=mix(vec3(1.),vec3(.45,.42,.64),dark);
          shade=mix(vec3(dot(shade,vec3(.3,.6,.1))),shade,1.12); // richer colour
+         if(mat>8.5) fog*=.5; // mountains stay solid far away
          gl_FragColor=vec4(mix(shade,sky,fog),1.); }`);
     this.text = prog(
       `attribute vec2 p; uniform mat4 vp,m; varying vec2 uv;
