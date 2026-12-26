@@ -49,7 +49,7 @@ function buildForest() {
   g.cyl([.24, .34, .26], [0, -.5, MAP.darkZ], MAP.dark + 2, MAP.dark + 2, .501, 48);
   for (let i = 0; i < 1100; i++) { // tufts of grass
     const a = r() * 6.283, d = 5.6 + Math.sqrt(r()) * 44, x = Math.cos(a) * d, z = Math.sin(a) * d;
-    if (inPool([x, 0, z], .2)) continue;
+    if (inPool([x, 0, z], .2) || Math.hypot(x + 4, z - 5) < .5) continue; // keep the camp grate clear
     for (let k = -1; k < 2; k++) g.cyl([.36 + r() * .1, .68 + r() * .14, .2], [x + k * .035, 0, z + r() * .05], .018, 0, .1 + r() * .16, 3, Q.axis(r() - .5, 0, k * .7, .45));
   }
   g.cyl([.76, .82, .93], [0, -.5, MAP.frostZ], MAP.frost + 2, MAP.frost + 2, .503, 40);
@@ -57,7 +57,7 @@ function buildForest() {
   g.box([.8, .65, .42], [0, .002, -27], 2, .004, 43); // path to the Frost Forest
   for (let i = 0; i < 600; i++) {
     const a = r() * 6.283, d = 6 + r() * 43, x = Math.cos(a) * d, z = Math.sin(a) * d;
-    if (inPool([x, 0, z], .3)) continue;
+    if (inPool([x, 0, z], .3) || Math.hypot(x + 4, z - 5) < .5) continue;
     if (i % 3 === 0) { // flowers
       g.cyl([.2, .55, .2], [x, 0, z], .012, .012, .18, 5);
       g.ball([[1, .5, .7], [1, .9, .2], [.95, .95, 1]][(i / 3) % 3], [x, .2, z], .07, .045, .07, 6);
@@ -526,7 +526,8 @@ function keepInMap(p) {
     return;
   }
   if (inVent(p[0])) {
-    p[0] = Math.max(VENT.x - 2.8, Math.min(VENT.x + 2.8, p[0])); p[2] = Math.max(-29.8, Math.min(29.8, p[2])); p[1] = Math.min(p[1], 2);
+    const wide = VENT.half - .15, long = VENT.len - .15;
+    p[0] = Math.max(VENT.x - wide, Math.min(VENT.x + wide, p[0])); p[2] = Math.max(-long, Math.min(long, p[2])); p[1] = Math.min(p[1], 2);
     return;
   }
   const level = isStaff() ? 99 : levelOf(xp);

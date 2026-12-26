@@ -94,19 +94,25 @@
       if (this.members.has(id)) return;
       this.members.set(id, { monster: 0, vote: -1, it: false, playing: false, wants: false });
       if (this.phase === 'idle') this.startVote();
-      this.changed();
+      this.agree(); this.changed();
     }
     leave(id) {
       if (!this.members.delete(id)) return;
       if (!this.members.size) { this.phase = 'idle'; this.result = ''; }
       else if (this.phase === 'play') this.check();
-      this.changed();
+      this.agree(); this.changed();
     }
     pick(id, monster) { const m = this.members.get(id); if (m && monster >= 0 && monster < 4) { m.monster = monster | 0; this.changed(); } }
-    vote(id, map) { const m = this.members.get(id); if (m && this.phase === 'vote' && map >= 0 && map < 3) { m.vote = map | 0; this.changed(); } }
+    vote(id, map) { const m = this.members.get(id); if (m && this.phase === 'vote' && map >= 0 && map < 3) { m.vote = map | 0; this.agree(); this.changed(); } }
+    // if everyone has voted for the same map, start after a 3 second countdown
+    agree() {
+      if (this.phase !== 'vote') return;
+      const votes = [...this.members.values()].map(m => m.vote), same = votes.length > 0 && votes[0] >= 0 && votes.every(v => v === votes[0]);
+      this.ends = same ? Math.min(this.ends, Date.now() + 3000) : this.voteEnds;
+    }
     role(id) { const m = this.members.get(id); if (m) { m.wants = !m.wants; this.changed(); } }
     startVote() {
-      this.phase = 'vote'; this.ends = Date.now() + VOTE_MS;
+      this.phase = 'vote'; this.ends = this.voteEnds = Date.now() + VOTE_MS;
       for (const m of this.members.values()) { m.vote = -1; m.it = m.playing = false; }
     }
     startPlay() {

@@ -13,11 +13,14 @@ const ZONES = [LOBBY, ...ARENAS];
 // ---------- rooms: every box is both drawn and solid ----------
 // Each arena is 56 x 56. The monster starts at the north end (-z), survivors at the south end.
 const PADS = [[], [], [], []], TORCHES = [[], [], [], []]; // bounce pads and flames, per room
+const ROOF = [6, 10, 10.5, 10]; // how high each room's ceiling is
 function buildBoxes(room, floor, wall, extra) {
   const zone = ZONES[room], { x, z, half: h } = zone, list = [];
   const add = (cx, cz, w, height, d, col, y = 0, style) => list.push({ cx: x + cx, cz: z + cz, w, height, d, y, col, style });
   add(0, 0, h * 2, .4, h * 2, floor, -.4);
-  for (const s of [-1, 1]) { add(s * (h + .3), 0, .6, 6, h * 2 + 1.2, wall); add(0, s * (h + .3), h * 2, 6, .6, wall); }
+  const top = ROOF[room];
+  for (const s of [-1, 1]) { add(s * (h + .3), 0, .6, top, h * 2 + 1.2, wall); add(0, s * (h + .3), h * 2, top, .6, wall); }
+  add(0, 0, h * 2 + 1.2, .5, h * 2 + 1.2, V.mul(wall, .8), top, 'roof');
   add.pad = (cx, cz) => PADS[room].push([x + cx, z + cz]);
   add.torch = (cx, cz, y = 2) => TORCHES[room].push([x + cx, y, z + cz]);
   // a flight of steps climbing along +x or +z, each low enough to vault
@@ -183,17 +186,16 @@ const roomMeshes = ROOMS.map((list, room) => {
       else for (let k = -1; k < 2; k++) g.cyl([.36, .66 + r() * .1, .22], [x + k * .035, 0, z], .02, 0, .1 + r() * .16, 3, Q.axis(0, 0, 1, k * .45));
       if (i % 9 === 0 && room < 3) g.ball([[1, .5, .7], [1, .9, .2], [.95, .95, 1]][i % 3], [x, .16, z], .06, .04, .06, 6);
     }
-    for (let i = 0; i < 44; i++) { // the world beyond
-      const a = i / 44 * 6.283 + r() * .1, d = h * 1.45 + 4 + r() * 7, x = Math.cos(a) * d, z = Math.sin(a) * d, tall = 9 + r() * 7;
-      if (room === 3) {
-        if (i % 3) g.cyl([.5, .4, .42], at(x, -1, z), 6 + r() * 4, 1 + r() * 2, tall, 7);
-        else { g.cyl(STONE, at(x, 0, z), 1.2, 1, tall * .8, 9).box(STONE, at(x, tall * .8, z), 3, .6, 3); }
-      } else {
-        g.cyl(BARK, at(x, 0, z), .7, .5, 3, 7);
-        for (let k = 0; k < 4; k++) g.cyl(room === 1 ? [.2, .46, .2] : [.1, .3, .28], at(x, 2 + k * tall * .18, z), 4 - k * .8, 0, tall * .36, 9);
-      }
+  }
+  // under the roof: beams with rows of hanging lamps
+  const top = ROOF[room], beam = [[.3, .24, .42], [.42, .24, .12], [.12, .22, .18], [.38, .38, .44]][room];
+  const glow = [[.8, 1.001, 1], [1, 1.001, .55], [.6, 1.001, .85], [1, 1.001, .7]][room], step = h * 2 / (room ? 4 : 2);
+  for (let k = -h + step / 2; k < h; k += step) {
+    g.box(beam, at(k, top - .25, 0), .5, .5, h * 2).box(beam, at(0, top - .3, k), h * 2, .4, .4);
+    for (let j = -h + step / 2; j < h; j += step) {
+      g.cyl(DARK, at(k, top - 1.1, j), .025, .025, .65, 5).cyl(beam, at(k, top - 1.2, j), .42, .12, .22, 10).ball(glow, at(k, top - 1.22, j), .22, .14, .22, 9);
+      softDisc(sh, glow, zone.x + k, top - .02, zone.z + j, 2.4, 2.4, .35);
     }
-    g.cyl(room === 3 ? [.62, .54, .42] : room === 1 ? [.42, .6, .24] : [.2, .38, .22], at(0, -.6, 0), h * 2.6, h * 2.6, .19, 40);
   }
   roomShadows[room] = R.soft(sh);
   return R.mesh(g);
@@ -504,7 +506,7 @@ const propsMesh = R.mesh((() => {
 const GOO = [[.45, .95, .15], [.65, .25, .95]];
 const goo = GOO.map(c => R.mesh(new Geo().ball(c, [0, 0, 0], .035, .035, .035, 6)));
 const splatMesh = GOO.map(c => R.mesh(new Geo().cyl(c, [0, 0, 0], 1, 1, .004, 11).cyl(c, [.9, 0, .5], .35, .35, .004, 8).cyl(c, [-.7, 0, -.9], .25, .25, .004, 8)));
-const modeSign = R.label(2.2, 1), lobbySign = R.label(5, 2.6, 270), pickSigns = MONSTERS.map(() => R.label(1.3, .55)), voteSigns = MAPS.map(() => R.label(1.6, .8));
+const modeSign = R.label(2.2, 1), lobbySign = R.label(5, 3, 310), pickSigns = MONSTERS.map(() => R.label(1.3, .55)), voteSigns = MAPS.map(() => R.label(1.6, .8));
 const roleSign = R.label(1.7, .85), leaveSign = R.label(1, .5), resultSign = R.label(2.4, 1.2);
 modeSign.set(['MONSTER TAG', 'Touch the red button to JOIN']);
 leaveSign.set(['LEAVE', 'Back to camp']);
@@ -530,7 +532,7 @@ function modeScene(items, labels) {
     labels.push([voteSigns[k], M.trs([LOBBY.x + 8.4, 1.75, LOBBY.z - 3 + k * 3], yawQ(-Math.PI / 2))]);
   });
   lobbySign.set(game.phase === 'play' ? ['Round in progress', 'You join the next one', `${secs}s left`]
-    : [game.result || 'MONSTER TAG', `Round starts in ${secs}s`, 'Pick a monster (back)', 'Vote for a map (right side)', 'BE THE MONSTER (left side)', `${game.members.length} playing`]);
+    : [game.result || 'MONSTER TAG', `Round starts in ${secs}s`, 'Pick a monster (back)', 'Vote for a map (right side)', 'All pick the same = starts now', 'BE THE MONSTER (left side)', `${game.members.length} playing`]);
   labels.push([lobbySign, M.trs([LOBBY.x - 10.6, 2.6, LOBBY.z], yawQ(Math.PI / 2))]);
   const zone = ZONES[zoneIndex(me.pos)], l = leaveSpot(zone);
   labels.push([leaveSign, M.trs([l[0], 1.65, l[2]], yawQ(facing(head.q)))]);

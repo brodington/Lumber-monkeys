@@ -23,6 +23,7 @@ function setEnvironment(dusk) {
   else if (inMode()) {
     const i = zoneIndex(me.pos);
     mood = MOODS[ARENA_MOODS[i]];
+    mood = { ...mood, up: V.mul(mood.up, 1.08), down: mood.down.map(v => v * .7 + .22) }; // lamps light the ceiling
     lamps = [...TORCHES[i]].sort((a, b) => V.len(V.sub(a, head.p)) - V.len(V.sub(b, head.p))).slice(0, 4)
       .map((p, k) => ({ p, r: 9, c: V.mul([1, .6, .25], flicker(k) * (i === 1 ? .55 : .9)) }));
   } else {
@@ -85,7 +86,7 @@ function pondScene(items) {
 const campDecor = R.mesh((() => {
   const g = new Geo(), rock = [.58, .6, .63];
   let s = 41; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const clear = (x, z) => Math.hypot(x - POND[0], z - POND[1]) > 6.5 && !(x > -18 && x < -6.5 && z > -6 && z < 10) && !(x > 7 && x < 14 && z > -3 && z < 9) && !(Math.abs(x) < 2.5 && z < -20);
+  const clear = (x, z) => Math.hypot(x + 4, z - 5) > .8 && Math.hypot(x - POND[0], z - POND[1]) > 6.5 && !(x > -18 && x < -6.5 && z > -6 && z < 10) && !(x > 7 && x < 14 && z > -3 && z < 9) && !(Math.abs(x) < 2.5 && z < -20);
   // campfire with log seats
   const [fx, fz] = CAMPFIRE;
   for (let i = 0; i < 9; i++) g.ball(rock, [fx + Math.cos(i * .7) * .5, .05, fz + Math.sin(i * .7) * .5], .15, .11, .15, 7);
@@ -186,7 +187,7 @@ function drifting(items, n, centre, spread, mesh, size, glow) {
 }
 function sceneryScene(items) {
   const t = performance.now() / 1000;
-  items.push([skyDome, M.trs(head.p, undefined, [150, 150, 150])]);
+  if (!inMode()) items.push([skyDome, M.trs(head.p, undefined, [150, 150, 150])]); // the arenas have roofs
   for (const [, o] of others) if (o.show) items.push([monkeyShadow, M.trs([o.show[0], .028, o.show[2]], undefined, [.45, 1, .45])]);
   if (inVent(me.pos[0])) return;
   if (inMode()) {

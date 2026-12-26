@@ -1,0 +1,43 @@
+# Lumber Monkeys
+
+A multiplayer VR game that runs in the headset's web browser.
+
+## Play (computer + headset on any network)
+1. Install Node.js (nodejs.org).
+2. Unzip, open a terminal in this folder, run:  node server.js
+3. On the computer you can already preview it at http://localhost:3000
+4. VR needs an https link. Install cloudflared, then in a second terminal run:
+       cloudflared tunnel --url http://localhost:3000
+5. Open the https://...trycloudflare.com link in the headset browser (e.g. Meta Quest Browser) and press Enter VR.
+6. Send the same link to friends. Add ?room=anything for a private forest (10 players max per room).
+
+Keep both terminals open while playing. The tunnel link changes each time.
+For a permanent link, upload the folder to GitHub and deploy it on a Node host such as Render (start command: node server.js).
+
+## Developer hat, moderators and vents
+On your host, add an environment variable named DEV_CODE with a secret word (letters and numbers, up to 14).
+In the game, tap CODE on the camp computer, type it, tap ENTER. Never put the code in any file.
+
+## Monster Tag
+Touch the red button at camp. Pick a monster, vote for a map. Monsters tag survivors; survive 2 minutes to win.
+Playing alone, a robot monster chases you.
+
+## Newer features
+- Developer: touch a name on the leaderboard to make or remove a moderator (resets when the server restarts).
+- Developer and moderators: grates behind the tool shop, at camp, in the Frost Forest and in the Dark Forest lead into the vents and back out; a stand beside the hat shop takes the staff hat off and on.
+- Dark Forest: past the Frost Forest, level 10, logs worth 20.
+- Monster mode: GRIP to hold a monkey, grab with both hands and pull apart.
+
+- Swim in the pond: stroke with your hands, grab the rim and push down to climb out.
+- Monsters have longer arms. Hold a head with one hand and the body with the other, then pull: the neck stretches before it pops.
+
+## Controls
+- Move: push off the ground, trees, the cabin and the shredder with your hands, like Gorilla Tag
+- Turn: right stick
+- Chop: swing the axe (right hand) into a trunk. 5 hits fells a tree; it regrows after 20 s
+- Logs: hold GRIP near a log, move it to the bag at your left hip, let go
+- Coins: walk up to the red shredder; your bag empties into it, 5 coins per log
+- Coins and bag count show above your left hand
+
+## Files
+game.js (gameplay), mode.js (Monster Tag), world.js (trees and logs rules), engine.js (graphics), server.js (multiplayer), extras.js (staff hats, fingers, names, Dark Forest monster, vents), scenery.js (sky, lighting, camp decorations)

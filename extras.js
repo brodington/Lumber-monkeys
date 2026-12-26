@@ -191,42 +191,50 @@ function drawBeast(items) {
 }
 
 // ---------- secret vents (developer and moderators) ----------
-const VENT = { x: -200, half: 3, len: 30, high: 3.2 };
-const VENT_DOOR = [-15.8, 3.5];
-const BOOSTS = [20, 8, -4, -16];
-const EXITS = [
-  { name: 'CAMP', z: 25, side: 1, to: [0, 3] }, { name: 'SHOPS', z: 13, side: -1, to: [-5, 4] },
-  { name: 'FROST FOREST', z: 1, side: 1, to: [0, -70] }, { name: 'DARK FOREST', z: -23, side: -1, to: [0, -102] },
+const VENT = { x: -200, half: 3, len: 18, high: 3.2 };
+// each port is a grate out in the world and a hatch inside the vent: you can go through either way
+const PORTS = [
+  { name: 'TOOL SHOP', at: [-15.8, 3.5], z: 14, side: -1 },
+  { name: 'CAMP', at: [-4, 5], z: 5, side: 1 },
+  { name: 'FROST FOREST', at: [0, -70], z: -4, side: -1 },
+  { name: 'DARK FOREST', at: [0, -102], z: -13, side: 1 },
 ];
+const BOOSTS = [9.5, .5, -8.5];
 const inVent = x => x < -150;
-const ventBoxes = [[VENT.x - 3.6, VENT.x - 3, 0, 3.2, -30, 30], [VENT.x + 3, VENT.x + 3.6, 0, 3.2, -30, 30],
-  [VENT.x - 3, VENT.x + 3, 0, 3.2, -30.6, -30], [VENT.x - 3, VENT.x + 3, 0, 3.2, 30, 30.6], [VENT.x - 3.6, VENT.x + 3.6, 3.2, 3.6, -30, 30]];
+const ventBoxes = (() => {
+  const { x, half: h, len: l, high: y } = VENT;
+  return [[x - h - .6, x - h, 0, y, -l, l], [x + h, x + h + .6, 0, y, -l, l],
+    [x - h, x + h, 0, y, -l - .6, -l], [x - h, x + h, 0, y, l, l + .6], [x - h - .6, x + h + .6, y, y + .5, -l, l]];
+})();
 const grate = (g, x, y, z, w) => { g.box([.08, .09, .11], [x, y, z], w, .02, w); for (let i = -3; i <= 3; i++) g.box([.5, .54, .6], [x + i * w / 8, y + .02, z], w / 20, .02, w); };
-const doorMesh = R.mesh((() => { const g = new Geo(); grate(g, VENT_DOOR[0], .02, VENT_DOOR[1], 1.4); return g; })());
+const doorMesh = R.mesh((() => { const g = new Geo(); for (const p of PORTS) grate(g, p.at[0], .02, p.at[1], .45); return g; })());
 const ventMesh = R.mesh((() => {
-  const g = new Geo(), metal = [.36, .39, .44], seam = [.22, .24, .28], x = VENT.x;
-  g.box([.3, .32, .37], [x, -.1, 0], 6, .2, 60).box(seam, [x, 3.4, 0], 7.2, .4, 60);
-  for (const s of [-1, 1]) { g.box(metal, [x + s * 3.3, 1.6, 0], .6, 3.2, 60); g.box(metal, [x, 1.6, s * 30.3], 6, 3.2, .6); }
-  for (let z = -28; z <= 28; z += 4) for (const s of [-1, 1]) g.box(seam, [x + s * 2.97, 1.6, z], .08, 3.2, .25).box([1, .15, .1], [x + s * 2.95, 2.8, z + 2], .04, .08, .5);
-  for (const z of BOOSTS) { g.box([.1, .5, .6], [x, .02, z], 1.8, .03, 1.8); for (let i = 0; i < 3; i++) for (const s of [-1, 1]) g.box([.4, 1.001, 1], [x + s * .28, .05, z + .45 - i * .45], .65, .02, .12, yawQ(s * .65)); }
-  for (const e of EXITS) g.box([.95, .75, .2], [x + e.side * 2.9, 1.1, e.z], .12, 2, 1.6).box([.05, .05, .07], [x + e.side * 2.82, 1.1, e.z], .1, 1.7, 1.3);
+  const g = new Geo(), metal = [.36, .39, .44], seam = [.22, .24, .28], { x, half: h, len: l, high: y } = VENT;
+  g.box([.3, .32, .37], [x, -.1, 0], h * 2, .2, l * 2).box(seam, [x, y + .2, 0], h * 2 + 1.2, .4, l * 2);
+  for (const s of [-1, 1]) { g.box(metal, [x + s * (h + .3), y / 2, 0], .6, y, l * 2); g.box(metal, [x, y / 2, s * (l + .3)], h * 2, y, .6); }
+  for (let z = -l + 2; z < l; z += 3) for (const s of [-1, 1]) if (!PORTS.some(p => p.side === s && Math.abs(p.z - z) < .8)) g.box(seam, [x + s * (h - .02), y / 2, z], .06, y, .16).box([1, .15, .1], [x + s * (h - .04), y - .25, z + 1.5], .03, .06, .35);
+  for (const z of BOOSTS) { g.box([.1, .5, .6], [x, .02, z], 1.8, .03, 1.6); for (const dir of [-1, 1]) for (const s of [-1, 1]) g.box([.4, 1.001, 1], [x + s * .17, .05, z + dir * .4], .42, .02, .09, yawQ(-dir * s * .65)); }
+  for (const p of PORTS) g.box([.95, .75, .2], [x + p.side * (h - .03), .5, p.z], .08, .7, .65).box([.05, .05, .07], [x + p.side * (h - .08), .48, p.z], .06, .54, .49);
   return g;
 })());
-const exitSigns = EXITS.map(e => { const s = R.label(1.5, .55); s.set([e.name, 'Walk into the hatch']); return s; });
+const exitSigns = PORTS.map(p => { const s = R.label(.85, .32); s.set([p.name]); return s; });
 const staffSign = R.label(1.2, .55);
-let boostCool = 0;
+let boostCool = 0, ventArmed = true; // armed again once you step off every grate and hatch
 function ventUpdate(dt) {
   boostCool -= dt;
-  const flat = p => Math.hypot(head.p[0] - p[0], head.p[2] - p[1]);
-  if (!inVent(me.pos[0])) {
-    if (isStaff() && !inMode() && flat(VENT_DOOR) < .75 && me.pos[1] < .7) { me.yaw = 0; teleport(VENT.x, 28); beep(140, .5, 'sawtooth'); }
+  const flat = (px, pz) => Math.hypot(head.p[0] - px, head.p[2] - pz), inside = inVent(me.pos[0]);
+  const port = me.pos[1] < .7 && PORTS.find(p => inside ? flat(VENT.x + p.side * (VENT.half - .3), p.z) < .4 : flat(...p.at) < .28);
+  if (!port) ventArmed = true;
+  else if (ventArmed && (inside || (isStaff() && !inMode()))) {
+    ventArmed = false;
+    if (inside) teleport(...port.at); else { me.yaw = 0; teleport(VENT.x, port.z); }
+    hands.forEach(h => h.cool = .3); beep(inside ? 600 : 140, .4, inside ? 'triangle' : 'sawtooth', .2);
     return;
   }
-  if (boostCool <= 0 && me.pos[1] < .8 && BOOSTS.some(z => flat([VENT.x, z]) < 1.6)) {
-    me.vel = [0, 4, -14.6]; boostCool = .7; hands.forEach(h => { h.anchor = null; h.cool = .4; }); beep(250, .4, 'sawtooth', .2);
+  if (inside && boostCool <= 0 && me.pos[1] < .5 && BOOSTS.some(z => flat(VENT.x, z) < 1.3)) { // launches the way you're facing
+    const dir = Math.cos(facing(head.q)) > 0 ? -1 : 1;
+    me.vel = [0, 3, dir * 9]; boostCool = .8; hands.forEach(h => { h.anchor = null; h.cool = .35; }); beep(250, .4, 'sawtooth', .2);
   }
-  const exit = EXITS.find(e => flat([VENT.x + e.side * 2.4, e.z]) < .75);
-  if (exit) { teleport(...exit.to); me.vel = [0, 7, -3]; hands.forEach(h => h.cool = .5); beep(600, .4, 'triangle', .2); }
 }
 
 // ---------- everything above, once per frame ----------
@@ -241,8 +249,10 @@ function extrasUpdate(dt) {
 }
 function extrasScene(items, labels) {
   drawBeast(items);
-  items.push([ventMesh, M.trs([0, 0, 0])]);
-  EXITS.forEach((e, i) => labels.push([exitSigns[i], M.trs([VENT.x + e.side * 2.75, 2.5, e.z], yawQ(-e.side * Math.PI / 2))]));
+  if (inVent(me.pos[0])) {
+    items.push([ventMesh, M.trs([0, 0, 0])]);
+    PORTS.forEach((p, i) => labels.push([exitSigns[i], M.trs([VENT.x + p.side * (VENT.half - .1), 1.15, p.z], yawQ(-p.side * Math.PI / 2))]));
+  }
   if (isStaff()) {
     items.push([doorMesh, M.trs([0, 0, 0])], [isDev ? devHats[0] : modHat, M.trs([STAFF_STAND[0], .8, STAFF_STAND[2]], yawQ(Math.PI / 2))]);
     staffSign.set(['STAFF HAT', wantStaff ? 'ON: touch to take off' : 'Touch to wear']);
